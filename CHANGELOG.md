@@ -10,6 +10,19 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Fixed — the dashboard's run page
+
+- Block A and block E show their figures instead of a link to `report.json`;
+  block E keeps what was probed and what was declared apart. The context probe
+  of block C says its result.
+- Blocks are listed A to E.
+- Answers cut by the token cap are said beside the figure, not only inside the
+  folded limitations.
+- *Copy* quotes the command, so an argument with spaces stays one argument.
+- A certificate run links to the run it certifies.
+- Muted text meets contrast in the light theme, and narrow screens no longer
+  scroll sideways.
+
 ### Added — a full-screen `opaas`, and one way of speaking (D82)
 
 - **`opaas` in a terminal opens a full screen.** The meerkat of the cover page

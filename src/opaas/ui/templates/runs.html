@@ -33,7 +33,7 @@
 <p class="dim">{{ runs | length }} of {{ total }} run{{ 's' if total != 1 }}</p>
 {% if runs %}
 <table class="list">
-  <thead><tr><th></th><th>Run</th><th>Kind</th><th>Model · quantization · backend</th><th>Started</th><th class="r">Status</th></tr></thead>
+  <thead><tr><th><span class="sr-only">Compare</span></th><th>Run</th><th>Kind</th><th>Model · quantization · backend</th><th>Started</th><th class="r">Status</th></tr></thead>
   <tbody>
   {% for run in runs %}
     <tr>

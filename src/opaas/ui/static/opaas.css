@@ -4,7 +4,7 @@
 :root {
   color-scheme: light dark;
   --paper: #fbfaf7; --paper-2: #f3f1ec; --line: #e3e0d8;
-  --ink: #1d2321; --ink-2: #4d5652; --ink-3: #7c8581;
+  --ink: #1d2321; --ink-2: #4d5652; --ink-3: #5f6864;
   --brand: #1f4e3d; --brand-tint: #e4eee9; --signal: #c8873f;
   --data: #2e5a7a; --band: #c9dbe8; --track: #efece5; --tick: #d5d1c7;
   --ok: #2f6b3a; --ok-bg: #e3efe2; --warn: #8a5a00; --warn-bg: #f6ecd6;
@@ -175,3 +175,17 @@ input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px
 .cmp-category h3 { font-size: 14px; margin: 0 0 6px; }
 .verdict-line { font-size: 13px; margin: 6px 0 0; }
 .v-real { color: var(--ink); } .v-none { color: var(--ink-2); } .v-cannot { color: var(--ink-3); border-left: 2px dashed var(--ink-3); padding-left: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Narrow screens: the header wraps and wide tables scroll inside the page. */
+@media (max-width: 640px) {
+  .top { flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px; }
+  .top nav { order: 3; flex-basis: 100%; flex-wrap: wrap; }
+  .page { padding: 20px 16px 32px; }
+  .head { flex-wrap: wrap; }
+  .list:not(.scroll-x .list) { display: block; overflow-x: auto; }
+  .irow { grid-template-columns: minmax(80px, 110px) minmax(0, 1fr) 72px; gap: 8px; }
+}
+
+/* A store path has no spaces to wrap at. */
+.foot span { min-width: 0; overflow-wrap: anywhere; }

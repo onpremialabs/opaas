@@ -3,7 +3,8 @@
 {%- endmacro %}
 
 {% macro command(words) -%}
-<div class="cmd"><code class="mono"><span class="prompt">$</span> {{ words | join(' ') }}</code><button type="button" class="copy" data-copy="{{ words | join(' ') }}" title="Copy command">Copy</button></div>
+{% set line = words | shell %}
+<div class="cmd"><code class="mono"><span class="prompt">$</span> {{ line }}</code><button type="button" class="copy" data-copy="{{ line }}" title="Copy command">Copy</button></div>
 {%- endmacro %}
 
 {% macro figure(f) -%}

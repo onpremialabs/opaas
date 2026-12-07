@@ -13,6 +13,7 @@ from opaas.cli.sprite import MASCOT
 from opaas.core.store import list_runs, runs_dir
 from opaas.ui.app import COOKIE, create_app
 from opaas.ui.jobs import JobError, JobManager, check_command, endpoint_of
+from opaas.ui.views import _compliance, _cut
 
 from .conftest import FakeBackend
 
@@ -554,3 +555,33 @@ def test_the_system_comparison_page_says_what_opaas_compare_says(client, tmp_pat
         assert f'href="/runs/{run}"' in page
     history = client.get("/runs", params={"kind": "audit"}).text
     assert history.count('data-compare-kind="system"') == 2
+
+
+def test_the_run_page_shows_block_a_figures_in_block_order(client, bench_run):
+    """Blocks come out of canonical JSON sorted by name; the page reads A before B."""
+    page = client.get(f"/runs/{bench_run}").text
+    assert page.index("Block A ·") < page.index("Block B ·")
+    assert "Output tok/s" in page and "This block's figures are in the report" not in page
+
+
+def test_block_e_keeps_probed_and_declared_apart():
+    groups = _compliance({"items": [
+        {"kind": "declared", "title": "d"}, {"kind": "probed", "title": "p"}]})
+    assert [[i["title"] for i in g["items"]] for g in groups] == [["p"], ["d"]]
+
+
+def test_a_cut_answer_is_said_beside_the_figure():
+    assert _cut({"tasks": [{"category": "science", "items": 8, "truncated": 8},
+                           {"category": "other", "items": 8, "truncated": 0}]}) == [
+        "science: 8 of 8 responses hit the token cap and were cut"]
+
+
+def test_the_copied_command_keeps_an_argument_with_spaces_whole(client):
+    register_backend(FakeBackend)
+    result = runner.invoke(cli, [
+        "run", "--model", "fake/model-1b", "--backend", "fake", "--suite", "capability",
+        "--dataset", "opaas-smoke", "--note", "shared workstation"])
+    assert result.exit_code == 0, result.output
+    (record,) = list_runs()
+    page = client.get(f"/runs/{record['runId']}").text
+    assert "--note &#39;shared workstation&#39;" in page

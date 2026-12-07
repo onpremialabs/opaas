@@ -128,9 +128,13 @@ flowchart LR
 uv tool install "opaas[ui] @ git+https://github.com/onpremialabs/opaas.git"
 ```
 
+Use `opaas[all]` instead to add block D's pinned classifiers (faithfulness and toxicity). It brings
+torch, which is large; without it those measurements are declared as not made.
+
 **In the terminal** — `opaas` on its own opens the menu: every task, the exact command it
 runs and the page that documents it, with the meerkat keeping watch. It comes up out of its
-burrow and stands still, and moves when the mouse passes over it or a command is chosen:
+burrow and stands still, and moves when the mouse passes over it or a command is chosen.
+*Open the dashboard* starts `opaas ui` from there, and Ctrl+C brings the menu back:
 
 ```bash
 opaas
