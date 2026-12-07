@@ -117,6 +117,9 @@ class PerformanceSuite(Suite):
             for concurrency in levels:
                 scenarios.append(self._run_scenario(backend, prompt, words, concurrency, idle))
 
+        if backend.supports_streaming:
+            limitations.extend(_unmeasured_ttft(scenarios))
+
         exact = all(s["tokenCountsExact"] for s in scenarios if s["tokenCountsExact"] is not None)
         if not exact:
             limitations.append(
@@ -397,6 +400,39 @@ _NO_SCALING_SPEEDUP = 1.2
 _QUEUEING_TTFT = 2.0
 #: VRAM occupancy above which the deployment is running tight.
 _VRAM_PRESSURE = 0.9
+
+
+def _unmeasured_ttft(scenarios: list[dict[str, Any]]) -> list[str]:
+    """Says which scenarios answered requests without a time to first token.
+
+    A reasoning model can spend its whole token budget before the first token of
+    the answer, and the stream then never starts as far as TTFT is concerned.
+    The queueing finding needs TTFT, so its silence has to be said too.
+    """
+    missing = [
+        s for s in scenarios
+        if s["requestsCompleted"] and s["ttftS"]["count"] < s["requestsCompleted"]
+    ]
+    if not missing:
+        return []
+    where = ", ".join(
+        f"{s['promptWords']} words x {s['concurrency']} "
+        f"({s['requestsCompleted'] - s['ttftS']['count']} of {s['requestsCompleted']})"
+        for s in missing
+    )
+    lines = [
+        f"TTFT was not measured on some completed requests: {where}. No token of the answer "
+        "arrived in the stream, as happens when a reasoning model spends the whole --max-tokens "
+        "budget before answering. Prefill speed is not measured for those requests either."
+    ]
+    if any(s["ttftS"]["count"] == 0 for s in missing) and any(
+        s["concurrency"] > 1 for s in scenarios
+    ):
+        lines.append(
+            "Where a level has no TTFT, whether the engine queues requests was not checked: "
+            "the absence of that finding says nothing."
+        )
+    return lines
 
 
 def _observations(

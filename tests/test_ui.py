@@ -800,3 +800,12 @@ def test_the_copied_command_keeps_an_argument_with_spaces_whole(client):
     (record,) = list_runs()
     page = client.get(f"/runs/{record['runId']}").text
     assert "--note &#39;shared workstation&#39;" in page
+
+
+def test_a_scan_run_shows_what_it_found_and_offers_no_certificate(client, tmp_path):
+    result = runner.invoke(cli, ["discover", "scan", "-o", str(tmp_path / "inventory.json")])
+    assert result.exit_code == 0, result.output
+    (record,) = list_runs()
+    page = client.get(f"/runs/{record['runId']}").text
+    assert "Engines and models" in page and "Not observed" in page
+    assert "Generate certificate" not in page

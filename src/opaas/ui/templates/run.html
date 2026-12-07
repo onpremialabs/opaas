@@ -26,7 +26,9 @@
 </section>
 {% endif %}
 
-{% if report and report.kind == 'model' %}
+{% if report and report.kind in ('inventory', 'gaps') %}
+  {% include "_scan.html" %}
+{% elif report and report.kind == 'model' %}
   {% if report.missing %}
   <p class="notice">Partial evaluation: block{{ 's' if report.missing | length > 1 }} {% for m in report.missing %}{{ m.block }}{{ ', ' if not loop.last }}{% endfor %} not evaluated. Nothing is claimed about {{ 'them' if report.missing | length > 1 else 'it' }}.</p>
   {% endif %}
@@ -367,7 +369,7 @@
     <h2>Certificate</h2>
     <p class="dim">An agent is certified within a system audit: run <code>opaas audit run</code> with this agent in the manifest, and cite this run with <code>--member</code>.</p>
   </section>
-  {% elif report %}
+  {% elif report and report.kind not in ('inventory', 'gaps') %}
   <section class="card">
     <h2>Audit certificate</h2>
     {% for d in drafts %}

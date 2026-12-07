@@ -10,6 +10,15 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Fixed — a TTFT that was not measured is declared, and a scan has a page
+
+- Block A says which scenarios have completed requests without a time to first
+  token, and that queueing was not checked there. A reasoning model that spends
+  its token budget thinking produced a null TTFT with no limitation.
+- The page of a `discover scan` run shows engines, models, agents, MCP
+  configurations and what was not observed; a gap scan shows its findings.
+  Before, both showed only the JSON file.
+
 ### Fixed — the dashboard's run page
 
 - Block A and block E show their figures instead of a link to `report.json`;

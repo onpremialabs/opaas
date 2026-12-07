@@ -1,0 +1,57 @@
+{# What a `discover` run found (D45). Facts as recorded; absence is said, never a zero. #}
+{% macro names(title, entries, empty) %}
+  <h3 class="dim-title">{{ title }}</h3>
+  {% if entries %}
+  <ul class="found">{% for e in entries %}<li>{% if e is mapping %}<b>{{ e.name or e.file or e.id or e.kind }}</b>{% if e.kind and e.name %} <span class="dim">{{ e.kind }}</span>{% endif %}{% if e.model %} <span class="mono dim">{{ e.model }}</span>{% endif %}{% if e.endpoint %} <span class="mono dim">{{ e.endpoint }}</span>{% endif %}{% else %}{{ e }}{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p class="dim">{{ empty }}</p>{% endif %}
+{% endmacro %}
+
+{% if report.kind == 'inventory' %}
+  <section class="block">
+    <h2>Engines and models</h2>
+    {% for engine in report.inventory.engines %}
+      <p class="facts"><b>{{ engine.kind }}</b> <span class="mono">{{ engine.endpoint or engine.port }}</span>{% if engine.version %} <span>version <b>{{ engine.version }}</b></span>{% endif %}{% if engine.bind %} <span>bound to <b>{{ engine.bind }}</b></span>{% endif %}{% if engine.answeredWithoutCredentials %} <span class="tag">answered without credentials</span>{% endif %}</p>
+      <div class="scroll-x" tabindex="0" role="region" aria-label="Models of {{ engine.kind }}"><table class="list compact">
+        <thead><tr><th>Model</th><th>Size</th><th>Quantization</th><th>Digest</th></tr></thead>
+        <tbody>{% for m in engine.models or [] %}<tr><td class="mono">{{ m.name }}</td><td>{{ m.parameterSize or '—' }}</td><td>{{ m.quantization or '—' }}</td><td class="mono dim">{{ (m.digest[:19] ~ '…') if m.digest else '—' }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    {% else %}<p class="dim">No engine answered on what was scanned.</p>{% endfor %}
+  </section>
+
+  <section class="block">
+    <h2>Agents and tools</h2>
+    {{ names('Agents that identified themselves', report.stack.agentEndpoints, 'None observed.') }}
+    {{ names('Agent runtimes', report.stack.agentRuntimes, 'None observed.') }}
+    <h3 class="dim-title">MCP configurations</h3>
+    {% for config in report.stack.mcpConfigs or [] %}
+      <p><span class="mono">{{ config.file }}</span>{% if not config.readable %} <span class="tag">not readable</span>{% else %}: {% for s in config.servers %}<span class="tag">{{ s.name }}</span> {% else %}<span class="dim">no servers in it</span>{% endfor %}{% endif %}</p>
+    {% else %}<p class="dim">No configuration was read.</p>{% endfor %}
+    {{ names('Tool manifests', report.stack.toolManifests, 'None observed.') }}
+    {{ names('Skills', report.stack.skills, 'None observed.') }}
+    {% if report.stack.containers and report.stack.containers.available %}{{ names('Containers', report.stack.containers.containers, 'None running.') }}{% endif %}
+  </section>
+
+  {% if report.project %}
+  <section class="block">
+    <h2>Declared by the project {{ report.project.root }}</h2>
+    {{ names('Agents', report.project.agents, 'None declared.') }}
+    {{ names('Models', report.project.models, 'None declared.') }}
+    {{ names('Frameworks', report.project.frameworks, 'None found.') }}
+  </section>
+  {% endif %}
+
+  <section class="block">
+    <h2>Not observed</h2>
+    <ul class="lims">{% for line in (report.stack.notObserved or []) + (report.inventory.notes or []) %}<li>{{ line }}</li>{% endfor %}</ul>
+    {% if report.inventory.unidentified %}{{ names('Listening but not identified', report.inventory.unidentified, '') }}{% endif %}
+  </section>
+{% else %}
+  <section class="block">
+    <h2>Gaps</h2>
+    {% if report.note %}<p class="legend">{{ report.note }}</p>{% endif %}
+    <div class="scroll-x" tabindex="0" role="region" aria-label="Gap findings"><table class="list compact">
+      <thead><tr><th>Rule</th><th>Status</th><th>Subject</th><th>Detail</th></tr></thead>
+      <tbody>{% for f in report.findings %}<tr><td class="mono">{{ f.rule }}</td><td><span class="tag">{{ f.status }}</span></td><td>{{ f.subject }}</td><td>{{ f.detail }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+{% endif %}
