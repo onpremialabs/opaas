@@ -28,6 +28,7 @@ import hmac
 import json
 import mimetypes
 import secrets
+import shlex
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -103,6 +104,8 @@ def create_app(store: Path, *, token: str | None = None, hosts: set[str] | None 
     token = token or secrets.token_urlsafe(24)
     jobs = jobs or JobManager(store=store)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
+    # Quoted, so that what *Copy* puts on the clipboard is the command that ran.
+    templates.env.filters["shell"] = shlex.join
     from opaas.cli.docs import REPOSITORY, doc
 
     # The same links the CLI's help gives: one place says where the docs live.

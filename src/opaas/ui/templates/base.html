@@ -19,7 +19,7 @@
     <a href="/runs" class="{{ 'on' if request.url.path.startswith('/runs') }}"{% if request.url.path.startswith('/runs') %} aria-current="page"{% endif %}>Runs</a>
     <a href="{{ docs }}" rel="noreferrer">Docs ↗</a>
   </nav>
-  <button type="button" class="theme-btn" data-theme-toggle aria-label="Switch between light and dark mode">
+  <button type="button" class="theme-btn" data-theme-toggle title="Switch between light and dark mode">
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z"/></svg>
     <span data-theme-label>Dark mode</span>
   </button>

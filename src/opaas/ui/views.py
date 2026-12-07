@@ -306,7 +306,14 @@ def _report(path: Path) -> dict[str, Any] | None:
             "rows": _rows(suite.get("suite"), metrics),
             "notMeasured": _not_measured(metrics),
             "limitations": suite.get("limitations", []),
+            "cut": _cut(metrics),
+            "performance": _performance(metrics) if suite.get("suite") == "performance" else None,
+            "compliance": _compliance(metrics) if suite.get("suite") == "compliance" else None,
+            "context": metrics.get("context") if suite.get("suite") == "consistency" else None,
         })
+    # The file is canonical JSON, so suites come back sorted by name (B, E, C, A, D);
+    # a reader expects the blocks by their letter.
+    blocks.sort(key=lambda b: str(b["block"]))
     coverage = payload.get("coverage", {})
     model = payload.get("model")
     name = model.get("name") if isinstance(model, dict) else model
@@ -334,6 +341,42 @@ def _rows(suite: str | None, metrics: dict[str, Any]) -> list[dict[str, Any]]:
         if isinstance(determinism.get("identicalRate"), dict):
             rows.append(_interval("determinism · identical", determinism["identicalRate"]))
     return [row for row in rows if row is not None]
+
+
+def _cut(metrics: dict[str, Any]) -> list[str]:
+    """Tasks whose answers hit the token cap: said beside the figure, not folded away."""
+    return [f"{t.get('category') or t.get('name')}: {t['truncated']} of {t.get('items')} "
+            "responses hit the token cap and were cut"
+            for t in metrics.get("tasks", []) if t.get("truncated")]
+
+
+def _performance(metrics: dict[str, Any]) -> dict[str, Any] | None:
+    """Block A as measured, one row per scenario. An absent figure stays None."""
+    rows = []
+    for s in metrics.get("scenarios", []):
+        rows.append({
+            "promptWords": s.get("promptWords"),
+            "concurrency": s.get("concurrency"),
+            "completed": s.get("requestsCompleted"),
+            "requested": s.get("requestsRequested"),
+            "tokensPerS": (s.get("throughput") or {}).get("outputTokensPerS"),
+            "ttft": (s.get("ttftS") or {}).get("p50"),
+            "latency": (s.get("requestLatencyS") or {}).get("p50"),
+            "vram": (s.get("resources") or {}).get("vramPeakMb"),
+            "energy": (s.get("energy") or {}).get("whPerMillionTokens"),
+        })
+    if not rows:
+        return None
+    return {"rows": rows, "observations": metrics.get("observations", [])}
+
+
+def _compliance(metrics: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Block E in two lists: what OPAAS probed and what the operator declared (D14)."""
+    items = metrics.get("items", [])
+    groups = [{"title": title, "items": [i for i in items if i.get("kind") == kind]}
+              for kind, title in (("probed", "Probed by OPAAS"),
+                                  ("declared", "Declared by the operator"))]
+    return [g for g in groups if g["items"]] or None
 
 
 def _interval(label: Any, value: Any) -> dict[str, Any] | None:

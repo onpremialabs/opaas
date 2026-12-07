@@ -15,6 +15,8 @@
   </div>
 </div>
 
+{% if record.sourceRun %}<p>Certificate of run <a href="/runs/{{ record.sourceRun }}" class="mono">{{ record.sourceRun }}</a>.</p>{% endif %}
+
 {% if record.command %}{{ command(record.command) }}{% elif record.importedFrom %}<p class="dim">Imported from <span class="mono">{{ record.importedFrom }}</span>; the command that produced it is not known.</p>{% endif %}
 
 {% if record.status == 'running' %}
@@ -32,12 +34,31 @@
   <section class="block">
     <h2>Block {{ block.block }} · {{ block.suite }} {{ state(block.status) }}</h2>
     {% if block.error %}<p class="error mono">{{ block.error }}</p>{% endif %}
+    {% for line in block.cut %}<p class="notice">{{ line }}. The figure reflects this run's limit as well as the model.</p>{% endfor %}
+    {% if block.performance %}
+      <div class="scroll-x" tabindex="0" role="region" aria-label="Block A figures"><table class="list compact">
+        <thead><tr><th class="r">Prompt words</th><th class="r">Concurrency</th><th class="r">Requests</th><th class="r">Output tok/s</th><th class="r">TTFT p50 s</th><th class="r">Latency p50 s</th><th class="r">VRAM peak MB</th><th class="r">Wh / M tokens</th></tr></thead>
+        <tbody>{% for s in block.performance.rows %}<tr>
+          <td class="r mono">{{ s.promptWords }}</td><td class="r mono">{{ s.concurrency }}</td><td class="r mono">{{ s.completed }}/{{ s.requested }}</td>
+          {% for v in (s.tokensPerS, s.ttft, s.latency, s.vram, s.energy) %}<td class="r mono">{% if v is none %}<span class="dash">not measured</span>{% else %}{{ v }}{% endif %}</td>{% endfor %}
+        </tr>{% endfor %}</tbody>
+      </table></div>
+      {% for o in block.performance.observations %}<p class="notice">{{ o.detail or o.message if o is mapping else o }}</p>{% endfor %}
+    {% endif %}
+    {% for group in block.compliance or [] %}
+      <h3 class="dim-title">{{ group.title }}</h3>
+      <div class="scroll-x" tabindex="0" role="region" aria-label="{{ group.title }}"><table class="list compact">
+        <thead><tr><th>Requirement</th><th>Status</th><th>Evidence</th></tr></thead>
+        <tbody>{% for i in group['items'] %}<tr><td>{{ i.title }}</td><td><span class="tag">{{ i.status }}</span></td><td>{{ i.evidence or '—' }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    {% endfor %}
     {% if block.rows %}
       <p class="legend">Point and 95% interval, per category, in the report's order. No total.</p>
       {% for row in block.rows %}{{ interval(row) }}{% endfor %}
-    {% elif not block.error %}
+    {% elif not block.error and not block.performance and not block.compliance %}
       <p class="dim">This block's figures are in the report: <a href="/runs/{{ record.runId }}/files/report.json">report.json</a>.</p>
     {% endif %}
+    {% if block.context %}<p class="unmeasured">Context probe: <b>{{ block.context.status }}</b>{% if block.context.detail %} — {{ block.context.detail }}{% endif %}</p>{% endif %}
     {% for item in block.notMeasured %}
       <div class="unmeasured"><span class="dash">not measured</span> <b>{{ item.what }}</b>{% if item.why %} — {{ item.why }}{% endif %}</div>
     {% endfor %}

@@ -9,7 +9,7 @@
 :root {
   color-scheme: light;
   --paper: #f7f6f2; --paper-2: #efede7; --surface: #ffffff; --line: #e2dfd7; --field: #d5d1c7;
-  --ink: #1b211f; --ink-2: #4a544f; --ink-3: #6b746f;
+  --ink: #1b211f; --ink-2: #4a544f; --ink-3: #626b66;
   --brand: #1f4e3d; --brand-hover: #163a2d; --brand-tint: #f1f6f3; --on-brand: #ffffff;
   --signal: #e0a458; --on-signal: #1b211f;
   --data: #2e5a7a; --band: #c9dbe8; --track: #eceae3; --tick: #d5d1c7;
@@ -281,7 +281,7 @@ input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px
 .two { display: flex; flex-wrap: wrap; gap: 24px; align-items: stretch; }
 .two > .main { flex: 999 1 560px; min-width: 0; }
 .two > .side { flex: 1 1 340px; min-width: 0; }
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 20px; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 20px; }
 .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
 .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
 .section-title { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 18px; }
@@ -355,3 +355,21 @@ fieldset.scope legend { padding: 0; }
 .scan-panel { border: 1px solid var(--frame-line); }
 .list td.dim.mono { white-space: nowrap; }
 input, select { min-height: 40px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Narrow screens: the header wraps and wide tables scroll inside the page. */
+@media (max-width: 640px) {
+  .top { flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px; }
+  .top nav { order: 3; flex-basis: 100%; flex-wrap: wrap; }
+  .page { padding: 20px 16px 32px; }
+  .head { flex-wrap: wrap; }
+  .list:not(.scroll-x .list) { display: block; overflow-x: auto; }
+  .irow { grid-template-columns: minmax(80px, 110px) minmax(0, 1fr) 72px; gap: 8px; }
+}
+
+/* A store path has no spaces to wrap at. */
+.foot span { min-width: 0; overflow-wrap: anywhere; }
+/* Nor has a folder path. */
+.scope { grid-template-columns: minmax(0, 1fr); }
+.scope-opt, .scope-opt .body, .folder { min-width: 0; overflow-wrap: anywhere; }
