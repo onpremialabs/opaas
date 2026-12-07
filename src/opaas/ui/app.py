@@ -106,24 +106,27 @@ def create_app(store: Path, *, token: str | None = None, hosts: set[str] | None 
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     # Quoted, so that what *Copy* puts on the clipboard is the command that ran.
     templates.env.filters["shell"] = shlex.join
+    from opaas.cli.docs import REPOSITORY, doc
+
+    # The same links the CLI's help gives: one place says where the docs live.
     templates.env.globals.update(version=__version__, spec=OPAAS_SPEC_VERSION,
-                                 store=str(store), token=token)
+                                 store=str(store), token=token, doc=doc,
+                                 docs=f"{REPOSITORY}/tree/develop/docs")
 
     def page(request: Request, name: str, **context: Any) -> Response:
         return templates.TemplateResponse(request, name, context)
 
     async def overview(request: Request) -> Response:
-        from opaas.cli.banner import status_lines
-
-        status = [{"mark": mark, "text": text} for mark, text, _ in status_lines()]
-        return page(request, "overview.html", runs=views.runs(store)[:8], status=status,
-                    jobs=[j.as_dict() for j in jobs.queue()][-8:])
+        return page(request, "overview.html", runs=views.runs(store)[:8],
+                    jobs=[j.as_dict() for j in jobs.queue()][-8:], about=views.about())
 
     async def runs_page(request: Request) -> Response:
         every = views.runs(store)
         query = {name: request.query_params.get(name, "") for name in views.FILTERS}
+        kinds = {kind: sum(1 for r in every if r.get("kind") == kind)
+                 for kind, _ in views.RUN_TABS}
         return page(request, "runs.html", runs=views.filter_runs(every, query), query=query,
-                    total=len(every),
+                    total=len(every), tabs=views.RUN_TABS, kinds=kinds,
                     statuses=sorted({str(r.get("status")) for r in every}),
                     versions=sorted({str(r.get("opaasVersion")) for r in every}))
 
@@ -175,57 +178,52 @@ def create_app(store: Path, *, token: str | None = None, hosts: set[str] | None 
         return StreamingResponse(stream(), media_type="text/event-stream")
 
     async def new_job(request: Request) -> Response:
-        from opaas.system.orchestrate import STEPS
-        from opaas.ui.jobs import REROUTED_AGENTS
+        # Every job runs in its own directory: the manifest the draft writes and the
+        # audit reads must be named absolutely, so the default is where `opaas ui` started.
+        return page(request, "new.html", manifest=str(Path.cwd() / "system.json"),
+                    cwd=str(Path.cwd()))
 
-        return page(request, "new.html", sources=views.scenario_sources(),
-                    adapters=views.agent_adapters(), rerouted=sorted(REROUTED_AGENTS),
-                    reports=views.stored_reports(store), steps=list(STEPS))
+    async def manifest_api(request: Request) -> Response:
+        path = (request.query_params.get("path") or "").strip()
+        components = views.manifest_components(Path(path)) if path else None
+        if components is None:
+            return JSONResponse({"error": "No readable manifest there."}, status_code=404)
+        return JSONResponse({"components": components})
 
-    def _path(request: Request, name: str) -> Path | None:
-        value = (request.query_params.get(name) or "").strip()
-        return Path(value).expanduser() if value else None
+    async def folder_pick(request: Request) -> Response:
+        """The system's own folder dialog, on this desktop; the page falls back to its list."""
+        from opaas.ui import dialog
 
-    async def sentinel(request: Request) -> Response:
-        """Sentinel's traffic and the gate's queue, read where the operator keeps them.
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        initial = str((body or {}).get("path") or Path.cwd())
+        try:
+            chosen = await asyncio.to_thread(dialog.pick_folder, initial)
+        except dialog.DialogError as exc:
+            return JSONResponse({"error": f"No folder dialog here: {exc}"}, status_code=501)
+        return JSONResponse({"path": chosen} if chosen else {"cancelled": True})
 
-        The proxy is started from a terminal (D46); this page only reads its
-        log and the approval queue. Approving stays with the named approver (D50).
-        """
-        log, queue = _path(request, "log"), _path(request, "queue")
-        events = []
-        if log is not None and log.is_file():
-            lines, _ = views.read_jsonl(log)
-            events = [views.sentinel_event(r) for r in lines[-200:]]
-        return page(request, "sentinel.html", log=log, queue=queue, events=list(reversed(events)),
-                    log_missing=log is not None and not log.is_file(),
-                    queue_missing=queue is not None and not queue.is_dir(),
-                    pending=views.pending_actions(queue) if queue else [])
+    async def folder_list(request: Request) -> Response:
+        """One level of the folder picker; the environment is where `opaas ui` started."""
+        listing = views.folders(Path(request.query_params.get("path") or Path.cwd()))
+        if listing is None:
+            return JSONResponse({"error": "Not a folder."}, status_code=404)
+        return JSONResponse(listing)
 
-    async def sentinel_events(request: Request) -> Response:
-        """New events in the proxy's log as they are appended, by server-sent events."""
-        log = _path(request, "log")
-        if log is None or not log.is_file():
-            return PlainTextResponse("No such log.", status_code=404)
-        once = request.query_params.get("once") == "1"
+    async def discover_latest(request: Request) -> Response:
+        return JSONResponse(views.latest_discover(store) or {"runId": None})
 
-        async def stream() -> AsyncIterator[str]:
-            _, offset = views.read_jsonl(log)  # the page already shows what is there
-            if once:
-                offset = 0
-            while True:
-                lines, offset = views.read_jsonl(log, offset=offset)
-                for line in lines:
-                    yield f"data: {json.dumps(views.sentinel_event(line))}\n\n"
-                if once or await request.is_disconnected():
-                    return
-                await asyncio.sleep(1.0)
+    async def discover_run(request: Request) -> Response:
+        picker = views.discover_picker(store, request.path_params["run_id"])
+        if picker is None:
+            return JSONResponse({"error": "No inventory for this run."}, status_code=404)
+        return JSONResponse(picker)
 
-        return StreamingResponse(stream(), media_type="text/event-stream")
-
-    async def sentinel_pending(request: Request) -> Response:
-        queue = _path(request, "queue")
-        return JSONResponse(views.pending_actions(queue) if queue else [])
+    async def batch_page(request: Request) -> Response:
+        ids = [i for i in (request.query_params.get("ids") or "").split(",") if i]
+        return page(request, "batch.html", ids=ids)
 
     async def job_page(request: Request) -> Response:
         job = jobs.jobs.get(request.path_params["job_id"])
@@ -257,7 +255,9 @@ def create_app(store: Path, *, token: str | None = None, hosts: set[str] | None 
         if job.log and job.log.is_file():
             log = job.log.read_bytes()[-4000:].decode("utf-8", "replace")
         report = views.report_name(store / run["runId"], run) if run else None
-        return JSONResponse({**job.as_dict(), "run": run, "log": log, "reportFile": report})
+        steps = views.audit_live_steps(store, run) if run else None
+        return JSONResponse({**job.as_dict(), "run": run, "log": log, "reportFile": report,
+                             "steps": steps})
 
     async def favicon(request: Request) -> Response:
         return Response(views.head_svg(), media_type="image/svg+xml")
@@ -272,13 +272,16 @@ def create_app(store: Path, *, token: str | None = None, hosts: set[str] | None 
         Route("/runs/{run_id}/events", run_events),
         Route("/runs/{run_id}/files/{path:path}", run_file),
         Route("/new", new_job),
+        Route("/api/discover/latest", discover_latest),
+        Route("/api/discover/{run_id}", discover_run),
+        Route("/api/folders", folder_list),
+        Route("/api/manifest", manifest_api),
+        Route("/api/folders/pick", folder_pick, methods=["POST"]),
+        Route("/batch", batch_page),
         Route("/jobs/{job_id}", job_page),
         Route("/api/jobs", api_jobs, methods=["GET", "POST"]),
         Route("/api/jobs/{job_id}", api_job, methods=["GET"]),
         Route("/api/jobs/{job_id}/cancel", api_job, methods=["POST"]),
-        Route("/sentinel", sentinel),
-        Route("/sentinel/events", sentinel_events),
-        Route("/api/sentinel/pending", sentinel_pending),
         Route("/favicon.svg", favicon),
         Route("/mascot.json", mascot),
         Mount("/static", StaticFiles(directory=str(HERE / "static")), name="static"),

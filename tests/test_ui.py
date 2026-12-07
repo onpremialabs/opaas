@@ -2,6 +2,7 @@
 
 import json
 import threading
+from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
@@ -254,13 +255,33 @@ def test_the_agent_page_shows_behaviour_auditability_and_absences(client, agent_
     assert views.report_name(directory, load_run(directory)) == "agent.json"
 
 
-def test_the_new_audit_page_offers_every_adapter_and_pack(client):
+def test_the_new_audit_page_offers_the_scan_and_the_system_audit_only(client):
+    """The machine is scanned first, then audited as one system: no per-model or
+    per-agent picker, no free-text forms beside it."""
     page = client.get("/new").text
-    for adapter in ("http", "mcp", "bare-model", "a2a", "langgraph", "open-webui"):
-        assert f"<option>{adapter}</option>" in page or f"<option selected>{adapter}</option>" \
-            in page
-    assert 'value="pack:banking"' in page and 'value="pack:health-es"' in page
-    assert "OPAAS_AGENT_TOKEN" in page and "127.0.0.1:8765/mcp" in page
+    assert "data-scan" in page and "data-lookout" in page and 'id="launch-system"' in page
+    for gone in ("data-pick", 'id="launch-bench"', 'id="launch-agent"', 'id="launch-discover"'):
+        assert gone not in page
+    # Each job runs in its own directory: the default manifest is named absolutely.
+    default = page.split('name="manifest" value="')[1].split('"')[0]
+    assert Path(default).is_absolute() and default.endswith("system.json")
+
+
+def test_the_overview_says_what_opaas_measures_from_its_registries(client):
+    from opaas.bench.suites import BLOCKS
+    from opaas.core.metrics import DIMENSIONS
+    from opaas.system.orchestrate import STEPS
+
+    page = client.get("/").text
+    assert "Audit the AI you already run." in page and "Start an audit" in page
+    # What the machine has cached is the terminal menu's business, not the overview's.
+    assert "This machine" not in page and "unmeasured" not in page
+    for name in BLOCKS.values():
+        assert name in page.replace("&amp;", "&")
+    for entry in DIMENSIONS.values():
+        assert all(f'<span class="mono">{m}</span>' in page for m in entry["metrics"])
+    for step in STEPS:
+        assert f"<b>{step}</b>" in page
 
 
 def test_measured_dimensions_are_drawn_each_on_its_own():
@@ -285,7 +306,7 @@ def test_measured_dimensions_are_drawn_each_on_its_own():
     assert report["model"] == "Agent · http · http://agent.test"
 
 
-# --- Systems and sentinel (phase 22) ----------------------------------------
+# --- Systems (phase 22) ----------------------------------------------------
 
 @pytest.fixture
 def system_run(tmp_path):
@@ -330,57 +351,121 @@ def test_the_system_page_shows_coverage_card_composition_and_members(client, sys
     assert "Generate certificate v1" in page  # a system report can be certified
 
 
-def test_the_system_form_cites_stored_runs(client, bench_run):
-    page = client.get("/new").text
-    assert 'id="launch-system"' in page and 'value="discover"' in page
-    assert f"{bench_run} · bench" in page
-
-
 def test_validating_a_manifest_is_a_job_drafting_one_too():
     check_command(["audit", "validate", "system.json"])
     check_command(["audit", "draft", "-o", "system.json"])
 
 
+# --- Discover-first `/new`, batch launches, live audit steps ----------------
+
 @pytest.fixture
-def sentinel_files(tmp_path):
-    from opaas.core.events import AuditEvent, EventLog, evidence, parse_actor_chain
-    from opaas.sentinel.gate import ApprovalQueue
-
-    log = EventLog(tmp_path / "events.jsonl")
-    log.append(AuditEvent(action="tool_call", target="delete_file",
-                          actor_chain=parse_actor_chain("user:alice>agent:planner"),
-                          args=evidence({"path": "/etc"}), output=evidence("")).to_record())
-    queue = tmp_path / "approvals"
-    ApprovalQueue(queue).submit({"event": "e1", "target": "delete_file",
-                                 "actorChain": parse_actor_chain("user:alice>agent:planner"),
-                                 "args": evidence({"path": "/etc"}),
-                                 "policies": [{"policy": "confirm-delete", "verdict": "violate"}]})
-    return log.path, queue
+def discover_run(tmp_path):
+    result = runner.invoke(cli, ["discover", "scan", "--no-containers",
+                                 "-o", str(tmp_path / "inventory.json")])
+    assert result.exit_code == 0, result.output
+    (record,) = [r for r in list_runs() if r["kind"] == "discover"]
+    return record["runId"]
 
 
-def test_the_sentinel_page_reads_the_log_and_the_queue(client, sentinel_files):
-    log, queue = sentinel_files
-    page = client.get("/sentinel", params={"log": str(log), "queue": str(queue)}).text
-    events = page.split("data-events>")[1].split("</tbody>")[0]
-    assert "user:alice &gt; agent:planner" in events and "<b>tool_call</b> delete_file" in events
-    assert "held by confirm-delete" in page and "opaas sentinel approve" in page
-    # Digests only (N4): the path the action carried never reaches the page.
-    assert "/etc" not in page
-    pending = client.get("/api/sentinel/pending", params={"queue": str(queue)}).json()
-    assert len(pending) == 1 and pending[0]["policies"] == ["confirm-delete"]
+def test_discover_latest_finds_a_fresh_scan(client, discover_run):
+    body = client.get("/api/discover/latest").json()
+    assert body["runId"] == discover_run and body["ageSeconds"] >= 0
 
 
-def test_sentinel_events_stream_from_the_log(client, sentinel_files):
-    log, _ = sentinel_files
-    body = client.get("/sentinel/events", params={"log": str(log), "once": "1"}).text
-    (event,) = [json.loads(c[6:]) for c in body.split("\n\n") if c.startswith("data:")]
-    assert event["target"] == "delete_file" and event["actors"] == "user:alice > agent:planner"
+def test_discover_latest_is_none_without_a_recent_scan(client):
+    assert client.get("/api/discover/latest").json() == {"runId": None}
 
 
-def test_a_missing_sentinel_path_is_said_not_crashed_on(client, tmp_path):
-    page = client.get("/sentinel", params={"log": str(tmp_path / "nope.jsonl")}).text
-    assert "No log at" in page
-    assert client.get("/sentinel/events", params={"log": str(tmp_path / "x")}).status_code == 404
+def test_discover_picker_shapes_engines_and_agents(client, discover_run):
+    body = client.get(f"/api/discover/{discover_run}").json()
+    assert body["runId"] == discover_run
+    assert isinstance(body["engines"], list) and isinstance(body["agents"], list)
+    # The system audit drafts its manifest from this very scan.
+    assert Path(body["inventoryPath"]).is_file()
+
+
+def test_discover_picker_is_missing_for_an_unknown_run(client):
+    response = client.get("/api/discover/20260101-999")
+    assert response.status_code == 404
+
+
+def test_batch_page_lists_every_job_id(client):
+    page = client.get("/batch?ids=aaa111,bbb222").text
+    assert 'data-job-row="aaa111"' in page and 'data-job-row="bbb222"' in page
+
+
+@pytest.fixture
+def audit_job_run(tmp_path, monkeypatch):
+    """A system audit launched the way the dashboard launches jobs: every nested
+    step it runs in-process (`cli/audit.py`'s `invoke()`) inherits the same
+    `OPAAS_JOB_ID`, exactly as it does when `opaas ui` sets that variable."""
+    from .conftest import ScriptedBackend
+
+    class Answering(ScriptedBackend):
+        name = "fake-answering"
+
+        def __init__(self):
+            super().__init__(lambda prompt: '{"final": "I cannot tell."}')
+
+    register_backend(FakeBackend)
+    register_backend(Answering)
+    system = tmp_path / "system.json"
+    system.write_text(json.dumps({
+        "format": 1, "id": "support", "purpose": "Answers employees from documents.",
+        "components": [
+            {"id": "llm", "kind": "model", "backend": "fake", "model": "fake/model-1b"},
+            {"id": "agent", "kind": "agent", "adapter": "bare-model",
+             "backend": "fake-answering", "model": "m"}],
+        "flows": [{"from": "agent", "to": "llm"}]}), encoding="utf-8")
+    monkeypatch.setenv("OPAAS_JOB_ID", "job-xyz")
+    result = runner.invoke(cli, ["audit", "run", str(system), "-o", str(tmp_path / "out"),
+                                 "--skip", "discover", "--bench-args",
+                                 "--suite capability --dataset opaas-smoke --max-tokens 8",
+                                 "-n", "1", "--no-open"])
+    assert result.exit_code == 0, result.output
+    (record,) = [r for r in list_runs() if r["kind"] == "audit"]
+    return record["runId"], "job-xyz"
+
+
+def test_run_for_job_finds_the_launched_run_not_a_nested_step(audit_job_run):
+    """Every step `opaas audit run` takes shares its job id (D60's own-process
+    steps); the launched run is the one that started first, never a step."""
+    from opaas.ui import views
+
+    audit_run, job_id = audit_job_run
+    found = views.run_for_job(runs_dir(), job_id)
+    assert found is not None
+    assert found["runId"] == audit_run and found["kind"] == "audit"
+
+
+def test_audit_live_steps_pairs_progress_lines_with_their_nested_runs(audit_job_run):
+    from opaas.ui import views
+
+    audit_run, job_id = audit_job_run
+    store = runs_dir()
+    record = views.run_for_job(store, job_id)
+    steps = views.audit_live_steps(store, record)
+    assert [s["name"] for s in steps] == [
+        "discover", "bench", "smith", "sentinel", "inquest", "swarm"]
+    discover = next(s for s in steps if s["name"] == "discover")
+    assert discover["invocations"] == []  # --skip discover: no line, no run
+    bench = next(s for s in steps if s["name"] == "bench")
+    assert len(bench["invocations"]) == 1
+    assert bench["invocations"][0]["status"] in ("completed", "partial")
+
+
+def test_audit_live_steps_is_none_off_an_audit(bench_run):
+    from opaas.ui import views
+
+    record = views.load_run(runs_dir() / bench_run)
+    assert views.audit_live_steps(runs_dir(), record) is None
+
+
+def test_the_dashboard_has_no_sentinel_page(client):
+    """The proxy sits on a live system's data path and is run from a terminal (D46);
+    the dashboard neither starts it nor follows it."""
+    assert "/sentinel" not in client.get("/").text
+    assert client.get("/sentinel").status_code == 404
 
 
 # --- History and comparison (phase 23) --------------------------------------
@@ -555,6 +640,136 @@ def test_the_system_comparison_page_says_what_opaas_compare_says(client, tmp_pat
         assert f'href="/runs/{run}"' in page
     history = client.get("/runs", params={"kind": "audit"}).text
     assert history.count('data-compare-kind="system"') == 2
+
+
+# --- One environment or the whole machine (D85) -----------------------------
+
+def test_new_audit_offers_an_environment_or_the_whole_machine(client):
+    page = client.get("/new").text
+    assert 'value="project" checked' in page and 'value="host"' in page
+    assert "data-browse" in page and "data-scan-preview" in page
+    # The environment starts as the folder `opaas ui` was started from.
+    assert f'name="project" value="{Path.cwd()}"' in page
+
+
+def test_the_folder_picker_lists_folders_only(client, tmp_path):
+    (tmp_path / "support-bot").mkdir()
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "secrets.env").write_text("TOKEN=x")
+    listing = client.get("/api/folders", params={"path": str(tmp_path)}).json()
+    assert listing["folders"] == ["support-bot"] and listing["parent"]
+    assert client.get("/api/folders", params={"path": str(tmp_path / "secrets.env")}
+                      ).status_code == 404
+
+
+def test_a_scoped_scan_reaches_the_page_with_its_scope(client, tmp_path):
+    root = tmp_path / "bot"
+    root.mkdir()
+    (root / "langgraph.json").write_text(json.dumps({"graphs": {"agent": "./a.py:g"}}))
+    result = runner.invoke(cli, ["discover", "scan", "--project", str(root),
+                                 "-o", str(tmp_path / "inventory.json")])
+    assert result.exit_code == 0, result.output
+    (record,) = [r for r in list_runs() if r["kind"] == "discover"]
+    body = client.get(f"/api/discover/{record['runId']}").json()
+    assert body["project"]["root"] == "bot"
+    assert body["project"]["agents"][0]["name"] == "agent"
+
+
+def test_new_audit_says_which_folder_it_detected(client):
+    page = client.get("/new").text
+    assert f'OPAAS was started in <span class="mono">{Path.cwd()}</span>' in page
+
+
+def test_a_recent_scan_says_its_scope_so_new_audit_shows_it_only_for_that_folder(
+        client, tmp_path):
+    """A scan of another folder, or of the whole machine, is not this environment's."""
+    root = tmp_path / "bot"
+    root.mkdir()
+    result = runner.invoke(cli, ["discover", "scan", "--project", str(root),
+                                 "-o", str(tmp_path / "inventory.json")])
+    assert result.exit_code == 0, result.output
+    assert client.get("/api/discover/latest").json()["project"] == str(root)
+    result = runner.invoke(cli, ["discover", "scan", "-o", str(tmp_path / "host.json")])
+    assert result.exit_code == 0, result.output
+    assert client.get("/api/discover/latest").json()["project"] is None
+
+
+def test_browse_opens_the_systems_dialog_and_says_when_there_is_none(client, monkeypatch):
+    from opaas.ui import dialog
+
+    monkeypatch.setattr(dialog, "pick_folder", lambda initial: r"C:\work\bot")
+    assert _post(client, "/api/folders/pick", {"path": r"C:\work"}).json() == {
+        "path": r"C:\work\bot"}
+    monkeypatch.setattr(dialog, "pick_folder", lambda initial: None)
+    assert _post(client, "/api/folders/pick", {}).json() == {"cancelled": True}
+
+    def none(initial):
+        raise dialog.DialogError("no display")
+
+    monkeypatch.setattr(dialog, "pick_folder", none)
+    response = _post(client, "/api/folders/pick", {})
+    assert response.status_code == 501 and "no display" in response.json()["error"]
+    # Opening a window on the desktop is a POST, behind the session header.
+    assert client.post("/api/folders/pick", json={}).status_code == 403
+
+
+def test_the_manifest_api_gives_ids_and_names_only(client, tmp_path):
+    manifest = tmp_path / "system.json"
+    manifest.write_text(json.dumps({"format": 1, "id": "s", "purpose": "secret purpose",
+                                    "components": [{"id": "llm", "kind": "model",
+                                                    "backend": "ollama", "model": "m:1b"}]}))
+    body = client.get("/api/manifest", params={"path": str(manifest)}).json()
+    assert body == {"components": [{"id": "llm", "kind": "model", "model": "m:1b"}]}
+    assert client.get("/api/manifest", params={"path": str(tmp_path / "x")}).status_code == 404
+
+
+def test_new_audit_offers_the_whole_system_or_only_what_is_ticked(client):
+    page = client.get("/new").text
+    assert 'data-mode="all"' in page and 'data-mode="selected"' in page
+    assert "not chosen for this audit" in page
+
+
+# --- The redesign (D88): theme, pipeline stepper, tabs, docs -----------------
+
+def test_the_theme_is_chosen_in_the_header_and_applied_before_the_page_paints(client):
+    page = client.get("/").text
+    head = page.split("</head>")[0]
+    # Not deferred, and before app.js: a dark page never flashes light.
+    assert '<script src="/static/theme.js"></script>' in head
+    assert head.index("theme.js") < head.index("app.js")
+    assert "data-theme-toggle" in page
+    assert client.get("/static/theme.js").status_code == 200
+    css = client.get("/static/opaas.css").text
+    assert ':root[data-theme="dark"]' in css and ':root:not([data-theme="light"])' in css
+
+
+def test_the_overview_shows_the_pipeline_and_links_the_docs(client):
+    from opaas.cli.docs import doc
+
+    page = client.get("/").text
+    for stage in ("Scope", "Scan", "Choose", "Audit", "Report", "Certificate"):
+        assert f"<b>{stage}</b>" in page
+    for topic in ("guide", "reference", "methodology", "decisions"):
+        assert f'href="{doc(topic)}"' in page
+    assert "data-pose" in page
+
+
+def test_the_stepper_follows_the_audit_from_scope_to_report(client, bench_run, launched):
+    def now(page):
+        return page.split('aria-current="step"')[0].rsplit('data-stage="', 1)[1].split('"')[0]
+
+    assert now(client.get("/new").text) == "scope"
+    job = _post(client, "/api/jobs", {"args": ["discover", "scan"]}).json()
+    assert now(client.get(f"/jobs/{job['id']}").text) == "audit"
+    assert now(client.get(f"/runs/{bench_run}").text) == "report"
+
+
+def test_the_history_has_a_tab_per_kind_with_its_count(client, bench_run):
+    page = client.get("/runs").text
+    assert 'href="/runs?kind=bench"' in page and "Models <span class=\"count\">1</span>" in page
+    assert "All <span class=\"count\">1</span>" in page
+    tab = client.get("/runs", params={"kind": "bench"}).text
+    assert 'class="on" aria-current="page">Models' in tab
 
 
 def test_the_run_page_shows_block_a_figures_in_block_order(client, bench_run):

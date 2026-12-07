@@ -109,6 +109,35 @@ runtimes, actor chains, image digests): a gap is a missing precondition for audi
 predicted violation. Sign a skill with `opaas discover sign-skill DIR --key skills.pem`; a
 signature counts only when it verifies under a key named with `--skill-key`.
 
+**One environment instead of the whole host.** When several deployments share a machine, name
+the one to audit by its folder:
+
+```bash
+cd ~/projects/support-bot
+opaas discover scan --project . -o inventory.json
+```
+
+OPAAS then walks that folder, skipping installed packages (`.venv`, `node_modules`) and
+caches, and reads each file for what it declares:
+- the project's own MCP configurations and skills, instead of the user's and the host's
+  containers;
+- the `agents:` of its application configuration (YAML or JSON), with their models, and the
+  models in each provider section (`ollama:`, `openai:`, `anthropic:`…);
+- Claude Code subagents (`.claude/agents/`), Claude Code in CI (`anthropics/claude-code-action`)
+  and GitHub Copilot's instructions;
+- `langgraph.json` graphs and every `StateGraph` built in code, A2A agent cards, n8n and
+  Flowise exports;
+- compose services with their images;
+- the frameworks the code imports, and the quoted model names in code that an engine here
+  serves or that name a cloud model.
+
+Configuration is parsed (YAML with `safe_load`), never executed; code is searched, never run. The host's engines and listeners
+are still observed, because that is where the environment's models and agents run; the
+inventory's `project` section says which of them belong to it: each agent *running* at an
+identified endpoint or *not running*, each model *served* by an engine here, by a cloud
+provider, or not at all. A model or agent chosen only at run time is not seen. The scope is
+part of the environment hash.
+
 Every model report also records the **deployment fingerprint** — engine version, model
 digest, chat template, GPU driver — and everything else the host serves.
 
@@ -181,6 +210,14 @@ opaas audit draft -o system.json --records events.jsonl
 ```
 
 ```bash
+opaas audit draft --project . -o system.json      # one environment, not the whole host
+```
+
+```bash
+opaas audit draft --project . -o system.json --update   # add what is new, keep what is there
+```
+
+```bash
 opaas audit template system.json -o scenarios/
 ```
 
@@ -198,7 +235,17 @@ with `--member`, and writes a system report: members by hash, declared against o
 composition, a **components × dimensions table** where every cell is *measured*, *not
 measured* or *not applicable* with its reason, Q1–Q6, block E for the system's purpose, and
 your thresholds judged **comply, violate or undecidable**. An agent OPAAS cannot drive yet is
-kept with a pending adapter — listed, never dropped.
+kept with a pending adapter — listed, never dropped. With `--project` (or an inventory scanned
+with it) the draft is the whole environment:
+- its local models, to benchmark (embedding models are skipped);
+- its cloud models, as `external` components that are listed and never certified;
+- every agent it declares. An agent that nothing drives yet gets the `declared` adapter, which
+  lists it with its behaviour not measured.
+- a flow from each agent to its model.
+
+`opaas audit run system.json --component ID` audits only the components named. The rest stay in
+the report as *not chosen for this audit*. `--update` adds what a new scan observed to an existing
+manifest and keeps everything already in it, components no longer observed included.
 
 ### 6 · Continuous monitoring
 
@@ -223,17 +270,21 @@ opaas ui
 ```
 
 Open the address it prints: the token in it is the session's key. The dashboard serves your
-run store on `127.0.0.1` only. It shows every run with its command and its files checked
+run store on `127.0.0.1` only, in a light or a dark theme you pick in its header. Its *Overview*
+is a landing page with the audit pipeline and links into these docs. It shows every run with its command and its files checked
 against their hashes, per-category intervals, what was not measured, live progress, and
 versioned audit certificates. It launches measuring commands only, each shown
-before it runs, and jobs against one engine wait their turn. Models, agents and whole systems are
-launched from *New audit*. An agent run shows its behaviour, its task completion by category
-and the five auditability dimensions. A system shows its coverage matrix and Auditability Card.
-Each shows what was not measured and why. *Sentinel* follows a running proxy's log and its
-gate's queue live, with the command that approves each held action. *Runs* filters the history
-and compares model, agent or system runs through `opaas compare`, per figure, with no ranking.
+before it runs, and jobs against one engine wait their turn. The *Overview* says what OPAAS
+measures and what an audit runs. *New audit* scans one environment, the folder `opaas ui` was started from
+or one chosen with *Browse…* (the system's own folder dialog), or the whole machine (the sentinel meerkat keeps watch until the
+scan ends), lists the models and agents it found, and audits them as one system: it drafts the manifest from that scan, with the intended use if you give it, then runs
+`opaas audit run`. A single model or agent is audited from the terminal (`opaas run`, `opaas smith
+run`). An agent run shows its behaviour, its task completion by category and the five
+auditability dimensions. A system shows its coverage matrix and Auditability Card. Each shows
+what was not measured and why. *Runs* filters the history and compares model, agent or system
+runs through `opaas compare`, per figure, with no ranking.
 
-What it never does: sign, generate or read a key, delegate or revoke, start the sentinel proxy
+What it never does: sign, generate or read a key, delegate or revoke, start or follow the sentinel proxy
 or approve a held action, or delete a run. Those stay in a terminal (`opaas sign`, `opaas
 sentinel approve`). It computes no figure of its own, and it does not listen beyond
 `127.0.0.1`: from another machine, tunnel to it:

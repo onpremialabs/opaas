@@ -66,6 +66,9 @@ def run_command(
         "--only", help=f"Run only these steps: {', '.join(STEPS)}. Repeatable.")] = None,
     skip: Annotated[list[str], typer.Option(
         "--skip", help="Steps not to run; their cells read not measured. Repeatable.")] = None,
+    component: Annotated[list[str], typer.Option(
+        "--component", "-c", help="Audit only this component, by its id in the manifest; the "
+        "rest stay in the report, not measured. Repeatable.")] = None,
     bench_args: Annotated[str, typer.Option(
         "--bench-args", help="Extra `opaas run` options for every model, quoted.")] = "",
     repeats: Annotated[int, typer.Option("--repeats", "-n", min=1,
@@ -117,7 +120,8 @@ def run_command(
                 return _invoke(args)
 
             run = run_audit(manifest, base=base, out=out, invoke=invoke, supplied=supplied,
-                            only=only or [], skip=skip or [], bench_args=bench_args,
+                            only=only or [], skip=skip or [], components=component or [],
+                            bench_args=bench_args,
                             repeats=repeats, force=force)
             body = build_report(manifest, manifest_hash=file_digest(system),
                                 members=run.members, steps=run.steps, thresholds=thresholds,
@@ -259,6 +263,12 @@ def draft_command(
         "--records-format", help="sentinel, otel or jsonl.")] = "sentinel",
     records_key: Annotated[Path | None, typer.Option(
         "--records-key", help="Public key that sealed the records.")] = None,
+    project: Annotated[Path | None, typer.Option(
+        "--project", help="Draft one environment, from its folder, instead of everything the "
+        "host serves (ignored with --inventory: the scan already carries its scope).")] = None,
+    update: Annotated[bool, typer.Option(
+        "--update", help="If the manifest exists, add what is newly observed to it and keep "
+        "everything already in it.")] = False,
     force: Annotated[bool, typer.Option("--force", help="Overwrite an existing file.")] = False,
 ) -> None:
     """Drafts a system manifest: the models, agents, tools and flows the host and records show."""
@@ -267,17 +277,29 @@ def draft_command(
     from opaas.core.credential import load_public_key
     from opaas.discover import discover
     from opaas.inquest import import_records
-    from opaas.system.draft import draft_manifest
+    from opaas.system.draft import PURPOSE_PLACEHOLDER, draft_manifest, update_manifest
 
-    if out.exists() and not force:
+    if out.exists() and not (force or update):
         error(f"[red]{out} exists: a draft never overwrites a manifest someone "
-              "completed. Pass --force, or choose another --out.[/red]")
+              "completed.[/red] Pass --update to add what is newly observed, --force to "
+              "replace it, or choose another --out.")
         raise typer.Exit(code=2)
+    existing = None
+    if update and out.exists() and not force:
+        try:
+            existing = read_json(out)
+            if not isinstance(existing, dict):
+                raise ValueError("it is not a JSON object")
+        except (OSError, ValueError) as exc:
+            error(f"[red]{out} cannot be updated: {_plain(exc)}.[/red] Fix it, or pass "
+                  "--force to replace it.")
+            raise typer.Exit(code=2) from None
     try:
         observed = (read_json(inventory)["inventory"] if inventory
                     else discover(endpoints=endpoint or [], configs=config or [],
                                   manifests=manifest or [], containers=False,
-                                  well_known=well_known, agent_endpoints=agent_endpoint or []))
+                                  well_known=well_known, agent_endpoints=agent_endpoint or [],
+                                  project=project))
         imported = (import_records(records, records_format,
                                    public_key=load_public_key(records_key)
                                    if records_key else None) if records else None)
@@ -294,8 +316,18 @@ def draft_command(
     document, notes = draft_manifest(observed, system_id=system_id, purpose=purpose,
                                      records=imported.records if imported else None,
                                      records_source=source)
+    if existing is not None:
+        document, merged = update_manifest(existing, document)
+        # The draft's own notes still hold, but for the purpose: the manifest may have one.
+        notes = [*merged, *[n for n in notes if "purpose is a marker" not in n
+                            or document["purpose"] == PURPOSE_PLACEHOLDER]]
     for note in notes:
         console.print(f"  [yellow]note:[/yellow] {_plain(note)}")
+    if not document["components"]:
+        error("[red]Nothing was found to put in a manifest.[/red] The notes above say where "
+              "OPAAS looked; name the engines with --endpoint, or scan the environment's "
+              "folder with --project.")
+        raise typer.Exit(code=2)
     try:
         load_manifest(document, known_adapters=tuple(available_agents()))
     except SystemManifestError as exc:

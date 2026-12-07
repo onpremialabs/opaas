@@ -50,6 +50,187 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D88 — The dashboard is laid out as the audit pipeline, in a light or a dark theme
+
+**Status:** applied · **Revises:** the screens of `docs/dashboard.md` §7 · **Affects:** [`ui/templates/`](../src/opaas/ui/templates), [`ui/static/opaas.css`](../src/opaas/ui/static/opaas.css), [`ui/static/theme.js`](../src/opaas/ui/static/theme.js), [`ui/static/app.js`](../src/opaas/ui/static/app.js), [`ui/app.py`](../src/opaas/ui/app.py), [`ui/views.py`](../src/opaas/ui/views.py), [`cli/docs.py`](../src/opaas/cli/docs.py)
+
+The dashboard's pages had grown one at a time. The overview was a list. The audit's stages (scope, scan, choose, audit, report, certificate) were spread over pages that did not say where in the pipeline a person stood. The documentation was not linked at all. The design was agreed on a canvas first, five screens, before any code changed.
+
+**What changed.**
+- **Three tabs and the docs:** *Overview*, *Audit*, *Runs*, and *Docs ↗*. The docs link uses the same `cli/docs.py` links as the CLI's help, which gains a `decisions` topic.
+- **The overview is a landing page.**
+  - A dark hero says what OPAAS does, with *Start an audit* and the guide.
+  - The OPAAS meerkat stands in the hero, drawn from the CLI's own grid, as every meerkat in the dashboard is.
+  - The six-stage pipeline.
+  - *Jobs now* and *Latest runs*.
+  - *What it measures*, read from the registries as before (D84).
+  - Four links into the documentation: guide, reference, methodology, decisions.
+- **A pipeline stepper** heads the audit:
+  - on *Audit* (`/new`) it moves from scope to scan to choose as the person goes;
+  - on a job it stands at *audit*;
+  - on the page of an audit, model or agent run it stands at *report*.
+- **Audit** sets the scope beside a dark panel where the sentinel keeps watch during the scan. The findings follow: counts first, then a tick per agent and model, each with a chip for its kind, the stack, and the cloud models folded away. The action card comes last.
+- **A job** opens on a dark hero with its command, cancel and the meerkats, then its steps and its live log side by side.
+- **Runs** gains a tab per kind with its count (systems, models, agents, scans, certificates, comparisons). The filters, the comparison bar and the table sit in cards.
+- **Light or dark, the person's choice.** A switch in the header sets the theme, kept in this browser. Until one is chosen, the system's preference holds. `theme.js` is loaded in `<head>`, not deferred, so a dark page never flashes light. The header, the hero, the panels and the terminals are dark in both themes: they are the dashboard's frame.
+- **Nothing is loaded from elsewhere.** The CSP still allows only the dashboard's own files and no inline styles. IBM Plex is used where it is installed, and the system's face everywhere else.
+- **Also fixed:** the folder picker's path join and comparison dropped Windows backslashes (a regular expression that lost them when written), so a trailing `\` defeated the "same folder" check.
+
+**What is lost.**
+- **A heavier page**, and more CSS to keep consistent: a component restyled in one place must be checked in both themes.
+- **The choice of theme lives in one browser** (`localStorage`). Another browser, or a private window, starts from the system's preference.
+- **No web font.** Where IBM Plex is not installed, the dashboard looks like the system it runs on, not like the design.
+
+---
+
+## D87 — A project scan reads the whole folder for declarations: config, Claude Code, CI, code; the operator chooses what to audit
+
+**Status:** applied · **Revises:** [D85](#d85--an-audit-can-be-scoped-to-one-environments-folder-instead-of-the-whole-host)'s fixed places and its "YAML and code are not read" · **Affects:** [`discover/project.py`](../src/opaas/discover/project.py), [`system/draft.py`](../src/opaas/system/draft.py), [`system/manifest.py`](../src/opaas/system/manifest.py), [`system/orchestrate.py`](../src/opaas/system/orchestrate.py), [`cli/audit.py`](../src/opaas/cli/audit.py), [`ui/`](../src/opaas/ui), `pyproject.toml`
+
+D85 was tried on a real agentic platform (swarm-platform-builder). It found **nothing**: 0 agents and 0 models from 0 files. Because the draft then had no components, it was invalid and `system.json` was never written. Yet the project declares a great deal, all in places D85 did not read:
+
+- five application agents with their models, under `agents:` in `config.yaml`;
+- its providers (Anthropic, Ollama, OpenAI) with their models;
+- two Claude Code subagents in `.claude/agents/`;
+- Claude Code running in CI in two workflows;
+- a LangGraph `StateGraph` in its backend;
+- a compose file with Ollama, Qdrant, Postgres and Redis.
+
+**What changed.**
+- **The walk covers the whole folder**, bounded: depth 8, 20,000 files, 1 MB per file. It skips what is installed or generated (`.venv`, `node_modules`, `dist`, caches) and every hidden folder except those that hold agent configuration (`.claude`, `.github`, `.vscode`…). Each file is read for what it *declares*:
+  - **application configuration** (`config*`, `settings*`, `agents*`, `models*`, `llm*`, `app*` in YAML or JSON): its `agents:` mapping, each agent with its model, and every `model`/`*_model` key with the provider section it sits in;
+  - **Claude Code subagents** (`.claude/agents/*.md`, name and model from the front matter);
+  - **Claude Code in CI** (a workflow using `anthropics/claude-code-action`);
+  - **GitHub Copilot** (`.github/copilot-instructions.md`, chat modes, agents, prompts);
+  - **compose services** with their images, where an engine or agent-framework image is marked;
+  - **code**: the frameworks it imports (LangGraph, LangChain, CrewAI, the Anthropic and OpenAI SDKs…), each `StateGraph(` as a LangGraph agent, and quoted names that an engine here serves or that belong to a cloud family (`claude-`, `gpt-`, `o3`, `gemini-`…);
+  - plus everything D85 read.
+
+  An agent declared in two files is one agent, listed with both files. `x` and `x:latest` are one model, kept under the name the engine serves.
+- **YAML is parsed with PyYAML's `safe_load`**, a new runtime dependency (pinned in `uv.lock`). Configuration is never executed. Code is searched and never run.
+- **The draft is the whole environment.**
+  - **Local models** an engine serves become model components to benchmark. An embedding model is skipped, with a note: blocks A–E measure generation.
+  - **Cloud models** become `external` components: listed, never certified (D22).
+  - **Every declared agent is a component.** A running agent gets its adapter. Any other agent gets the new pending adapter `declared`: listed, its behaviour not measured until something drives it, and the step says so.
+  - **Each agent flows to the model its configuration names.**
+  - **A draft with no component** is refused with what to do. Writing an invalid manifest is no longer possible.
+- **The operator chooses what to audit.** `audit run --component ID` (repeatable) measures only those components. Every step for the rest is recorded as *skipped: not chosen for this audit by the operator*, so the report still lists them, not measured, never omitted (invariant 2). On *New audit* every model and agent is a tick:
+  - local models and agents are ticked;
+  - cloud and embedding models are listed, unticked and disabled;
+  - *Audit the whole system* audits everything; *Audit only what is ticked* maps the ticks to the manifest's ids (`/api/manifest`) and passes `--component`.
+
+**What is lost.**
+- **Reading code is reading text.** An import says a framework is used, not how. A quoted name that is a model is seen only when an engine serves it or it names a cloud family, so a local model named in a string the engine does not serve is not seen. A model or agent chosen at run time is never seen.
+- **Names in configuration are taken at their word.** A `model:` key that names something else is listed as a model, and the operator corrects the manifest.
+- **A bigger runtime footprint**: PyYAML. It is small, ubiquitous, and imported only where a project is scanned.
+- **Choosing is not certifying a part.** A system audited with some components unticked reports them as not measured, and its certificate says so. The operator cannot present the result as a full audit.
+
+---
+
+## D86 — The manifest lives in the environment's folder and is updated, never replaced; Browse opens the system's own folder dialog
+
+**Status:** applied · **Revises:** D84's "a draft never overwrites a manifest, so a second audit with the draft ticked fails", and D85's in-page folder list as the only picker · **Affects:** [`system/draft.py`](../src/opaas/system/draft.py), [`cli/audit.py`](../src/opaas/cli/audit.py), [`ui/dialog.py`](../src/opaas/ui/dialog.py), [`ui/app.py`](../src/opaas/ui/app.py), [`ui/static/app.js`](../src/opaas/ui/static/app.js)
+
+Auditing the same environment twice from the dashboard failed on the second run. `audit draft` refuses an existing manifest, and the only alternative was `--force`, which would have erased what a person had written into the manifest. The operator expects `system.json` to sit in the environment's folder and to follow the environment as it changes. And *Browse…* listed folders inside the page, which is not how anyone chooses a folder on Windows, macOS or Linux.
+
+**What changed.**
+- **`audit draft --update`.** If the manifest exists, OPAAS adds what the new scan observed and the manifest lacks, and keeps everything else as written:
+  - the purpose (unless it is still the marker and the new draft brings one), the id, flows, records, thresholds, declaration and scenarios;
+  - every component, including the ones the host no longer shows. `audit run` reports those as declared and not observed, which is what they are.
+
+  A component is new when no existing component has its kind and what identifies it (its model, endpoint or name). The command says what it added and what it kept. Without `--update` or `--force`, the refusal now names both.
+- **The dashboard always drafts with `--update`.** The manifest goes into the environment's folder (`<folder>/system.json`). The first audit writes it; each later audit adds what is new and changes nothing a person wrote.
+- **Browse opens the system's own folder dialog** (`POST /api/folders/pick`, `ui/dialog.py`). The server is local, so it opens the dialog on the same desktop and returns the chosen path:
+  - macOS: `osascript`'s *choose folder* (Finder's panel);
+  - Linux: `zenity`, else `kdialog`, else Tk;
+  - Windows: Tk, whose folder dialog there is Explorer's.
+
+  The dialog runs in a child process, because macOS opens windows only from a process's main thread and a dialog left open must not hold the server. It is a POST, behind the session header. Where no dialog can open (a server reached through an SSH tunnel, a Linux without a display or Tk), the page says so and falls back to its own folder list.
+
+**What is lost.**
+- **An update never removes.** A component that is gone for good stays in the manifest until a person deletes it. Until then the audit reports it as not observed.
+- **Flows are not updated.** Flows drawn from records are kept as they were; a fresh draft (`--force`) or a hand edit changes them.
+- **Identity by model, endpoint or name.** A component whose model was renamed on the engine is a new component, and the old one is kept beside it.
+- **A dialog on the server's desktop.** Through a tunnel it opens nowhere useful, so the page falls back to its folder list. On Linux, Tk's dialog is Tk's own, not the desktop's.
+
+---
+
+## D85 — An audit can be scoped to one environment's folder instead of the whole host
+
+**Status:** applied; its fixed places and "YAML and code are not read" revised by [D87](#d87--a-project-scan-reads-the-whole-folder-for-declarations-config-claude-code-ci-code-the-operator-chooses-what-to-audit) · **Extends:** [D45](#d45--discover-reads-the-agent-stack-the-operator-names-and-the-gap-scan-finds-preconditions-not-violations) (only what the operator names) and [D63](#d63--opaas-identifies-a-systems-agents-and-the-models-they-use) · **Affects:** [`discover/project.py`](../src/opaas/discover/project.py), [`discover/__init__.py`](../src/opaas/discover/__init__.py), [`system/draft.py`](../src/opaas/system/draft.py), [`cli/discover.py`](../src/opaas/cli/discover.py), [`cli/audit.py`](../src/opaas/cli/audit.py), [`ui/`](../src/opaas/ui)
+
+A host scan finds every engine and every model it serves. It finds an agent only when the agent is running and identifies itself on a port (D63). On a machine with eighteen models and several projects, auditing "the system" therefore meant auditing every model the engine serves and, usually, no agent at all. The operator wanted to `cd` into one deployment's folder, or pick it in the dashboard, and have OPAAS audit that deployment.
+
+**What changed.**
+- **`discover scan --project DIR`** (and `audit draft --project DIR`) scopes the scan to one environment. Inside the folder the operator names, OPAAS reads only fixed places:
+  - MCP configurations: `.mcp.json`, `mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `.roo/mcp.json`, `.gemini/settings.json`;
+  - skill directories: `.claude/skills`, `skills`;
+  - files that declare agents: `langgraph.json` (each graph), an A2A agent card;
+  - JSON workflow exports, in the folder and in `workflows/`, `flows/`, `chatflows/`, `n8n/`, `flowise/`, `agents/`: an n8n or Flowise export that contains an agent node is an agent, and its model nodes name its models.
+
+  It never crawls. With a project, the user's MCP configurations and the host's containers are not read: they belong to the host, not the environment.
+- **The host is still observed, and the scope says which parts of it belong to the environment.** The inventory gains a `project` section:
+  - each declared agent is `running` at the endpoint of an identified agent of the same kind (for an A2A card, the same name), or `null`;
+  - each named model is `servedBy` the engine that lists it (`name` or `name:latest`), or `null`;
+  - the files read are listed by relative path and hash, and what was not read, with its reason, under `notRead`.
+
+  The section's hash enters the environment hash, so every result is bound to its scope (N5). A host scan has no `project` key and keeps the hash it always had.
+- **A scoped draft takes only the environment.**
+  - It drafts the environment's models that an engine here serves, and its agents that are running.
+  - It counts everything else the host serves in a note.
+  - It notes each declared agent that is not running and each named model no engine serves. It never takes every served model as a fallback.
+- **The dashboard asks for the scope first.**
+  - *An environment*: the folder `opaas ui` started in, or one chosen with *Browse…*. The browser cannot hand a local path to a page, so a server-side picker lists folders, never files.
+  - *This whole machine*.
+  - The folder `opaas ui` started in is detected and pre-filled, and the page says so. *Browse…* opens beside it with it picked: one click picks a folder, *Open* (or a double click) goes into it, so a specific folder is chosen without typing its path.
+  - A recent scan is shown on arrival only if it is of the scope on screen (the same folder, or the whole machine). Any other scan is not this environment's, and the page waits for *Scan*: the user's one action.
+  - The scan's command is shown before it runs. A scoped result lists the environment's agents and models, and the rest of the machine collapsed beside them. The manifest goes into the environment's folder unless the operator named another path.
+
+**What is lost.**
+- **What a project says outside JSON.** OPAAS carries no YAML parser, so compose files, `langgraph.yaml` and a Dify DSL are not read; they are listed under `notRead`. A model or agent named only in source code is not seen either: what a program calls is not read off its text. The draft then says the environment named no model, and the operator adds those components by hand.
+- **A declared agent that is not running cannot be audited.** It is listed, never given an endpoint by guess.
+- **Matching is by kind, not by graph.** One LangGraph server answers for every graph it serves, so every `langgraph.json` graph is matched to that server. Two LangGraph servers on one host cannot be told apart by the scan.
+- **Conventions change.** The fixed places are a versioned list in `project.py`. A client that moves its configuration is not read until the list follows it.
+
+---
+
+## D84 — The dashboard scans, then audits the whole system: one path, and no sentinel page
+
+**Status:** applied · its refusal to redraft an existing manifest revised by [D86](#d86--the-manifest-lives-in-the-environments-folder-and-is-updated-never-replaced-browse-opens-the-systems-own-folder-dialog) · **Revises:** the per-model and per-agent pickers of [D83](#d83--new-scans-before-it-asks-and-opaas-audit-runs-six-steps-show-their-own-progress), and the sentinel screen of `docs/dashboard.md` §7 · **Affects:** [`ui/app.py`](../src/opaas/ui/app.py), [`ui/views.py`](../src/opaas/ui/views.py), [`ui/static/app.js`](../src/opaas/ui/static/app.js), [`ui/templates/new.html`](../src/opaas/ui/templates/new.html), [`ui/templates/overview.html`](../src/opaas/ui/templates/overview.html)
+
+`/new` offered five ways in: models ticked from the scan, agents ticked from it, a system manifest form with steps to skip, cited runs and extra bench options, and three free-text forms for what the scan missed. A newcomer had to understand OPAAS's modules to choose among them, when what they came for is one thing: audit what this machine runs. The sentinel page asked for the paths of a proxy log and an approval queue that only an operator who had already started the proxy in a terminal could have, and the overview said what the machine had but not what OPAAS is for.
+
+**What changed.**
+- **`/new` is two steps.** *Scan* launches `opaas discover scan --well-known`, a recorded job as before (D83); while it runs, the sentinel meerkat keeps watch, and it goes back down when the scan ends. What the scan found is listed, not offered as checkboxes. The one action is **Audit the whole system**: `opaas audit draft --inventory <that scan's inventory.json> [--purpose …]`, then, once it has written the manifest, `opaas audit run <manifest>`. Both commands are shown before they run. Unticking the draft audits a manifest the operator already has. The manifest is named by its full path, defaulting to where `opaas ui` started, because every job runs in its own directory.
+- **The sentinel page is gone**, with its routes (`/sentinel`, `/sentinel/events`, `/api/sentinel/pending`). The proxy's traffic and the gate's queue are followed from the terminal that runs it, where starting it and approving already were (D46, D50).
+- **The overview says what OPAAS does and what it measures**: blocks A–E with their suites' own descriptions, the five auditability dimensions with their metrics, and the six steps an audit runs. All three are read from the registries that run them (`bench.suites`, `core.metrics.DIMENSIONS`, `system.orchestrate.STEPS`), so the page cannot promise a block or a step the code does not have. It lists what is measured; what a given run did not measure stays on that run's page, with its reason (invariant 2).
+
+**What is lost.**
+- **Auditing one model or one agent from the dashboard.** `opaas run` and `opaas smith run` remain, in a terminal, and the jobs allowlist still accepts them; the dashboard no longer has a form for them. A system with one model is still audited, through its manifest.
+- **The operator does not review the draft before the audit.** `opaas audit draft` writes down what the host shows, which is not always what the system is (an engine may serve a model no application uses). The manifest stays on disk, and the system report lists every component it audited; to audit a corrected manifest, untick the draft.
+- **A draft never overwrites a manifest** (the CLI refuses), so a second audit with the draft ticked fails on the existing file and says so; the operator unticks it or names another file.
+- **Steps to skip, cited runs and extra bench options** are no longer set from the dashboard: `opaas audit run` takes them in a terminal.
+- **Watching the proxy from a browser.** Whoever relied on it follows the log with the terminal that runs the proxy.
+
+---
+
+## D83 — `/new` scans before it asks, and `opaas audit run`'s six steps show their own progress
+
+**Status:** applied; its pickers and manual forms revised by [D84](#d84--the-dashboard-scans-then-audits-the-whole-system-one-path-and-no-sentinel-page) · **Affects:** [`ui/views.py`](../src/opaas/ui/views.py), [`ui/app.py`](../src/opaas/ui/app.py), [`ui/static/app.js`](../src/opaas/ui/static/app.js), [`ui/templates/new.html`](../src/opaas/ui/templates/new.html), [`ui/templates/batch.html`](../src/opaas/ui/templates/batch.html)
+
+`/new` asked for a model id, a backend and a URL before anything ran, even though `opaas discover scan` already knows how to find an Ollama, a vLLM or an OpenAI-compatible engine on this host, with its models, and an agent that identifies itself. Nothing used that. And a job's progress bars were wrong: each block's bar was drawn from the *run's* overall percent (`RunEvent.percent`, already weighted across every block), not its own, so a block's bar visibly stalled short of 100% and never collapsed before the next one started. `opaas audit run`'s six steps (discover, bench, smith, sentinel, inquest, swarm) showed nothing live at all, even though `cli/audit.py`'s `invoke()` already logs a line per step it runs — nothing in the dashboard read it.
+
+**What changed.**
+- **`/new` now scans first.** Opening it launches `opaas discover scan --well-known` as an ordinary recorded job (never a bare probe from the server itself — the dashboard still measures nothing, D75 §2) unless a scan from the last 5 minutes already exists (`views.latest_discover`). Its inventory is read back (`views.discover_picker`) and offered as checkboxes: one or many models, one or many agents (an adapter the picker cannot run yet, or a rerouted one needing confirmation, says so instead of hiding), or the existing whole-system manifest form. The old free-text forms are kept, collapsed under "set it up by hand", for an engine the scan cannot reach.
+- **Ticking several models or agents queues one independent job per selection**, landing on a new `/batch?ids=…` page that tracks all of them; each is still its own run, comparable afterwards with `opaas compare` like any other.
+- **A block's progress bar now fills to 100% and closes before the next one opens.** The fix needed no new data: `index`/`total` already travel on every progress line, so a block's own share is `percent·total − (index−1)·100`, computed in `app.js` without touching `bench/runner.py`.
+- **`opaas audit run`'s six steps now show live**, each with whichever of its invocations are running (several models under "bench" show as several). The pairing needed no new instrumentation either: `invoke()`'s per-step progress line and the nested run it causes always happen in the same order, since a skipped step calls neither (`views.audit_live_steps`).
+- **A real bug, found along the way: `views.run_for_job` found the wrong run for an audit job.** Every step `opaas audit run` takes opens its own run in the same process, inheriting the dashboard's job id from the environment; the lookup picked whichever matched run existed last (the final step's), not the audit itself. Fixed to the one with the earliest `startedAt` — always the command the job line launched. This made the "Report ready" link and the certificate button unreachable correctly for a dashboard-launched system audit; `run.html` itself needed no change.
+
+**What is lost.** A step's live percent is only ever as real as the command that reports one: `bench` does, the other five do not, and the stepper shows them running/done, never an invented fraction (invariant 2 applies to chrome, not only to reports). The live stepper is also not the final truth — once the audit closes, its system report's own `steps` (already on the run page) says what actually happened, including what was skipped; the live view only has to look reasonable while it runs.
+
+---
+
 ## D82 — The CLI speaks one way: a full-screen menu, help by task, links instead of decision numbers
 
 **Status:** applied · **Revises:** the cover page and inline menu of `cli/banner.py` and `cli/menu.py`; the inline menu is gone, and the cover page remains for `opaas version` · **Affects:** [`cli/tui.py`](../src/opaas/cli/tui.py), [`cli/docs.py`](../src/opaas/cli/docs.py), [`cli/common.py`](../src/opaas/cli/common.py) (`error`, `warning`, `success`, `next_steps`), `opaas --help`, every command's error messages

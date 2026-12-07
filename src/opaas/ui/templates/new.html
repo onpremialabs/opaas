@@ -1,107 +1,71 @@
 {% extends "base.html" %}
-{% block title %}New audit{% endblock %}
+{% from "_macros.html" import stepper %}
+{% block title %}Audit{% endblock %}
+{% block hero %}{{ stepper('scope') }}{% endblock %}
 {% block content %}
-<h1>New audit</h1>
-<p class="sub">Pick what to run. The exact command is shown before anything starts, and it is the one that runs. Jobs against the same engine wait their turn.</p>
+<h1>What should OPAAS audit?</h1>
+<p class="sub">Name one environment by its folder, or take the whole machine. The scan only reads: it calls no model, starts no agent and changes nothing. The exact command is shown before anything starts, and it is the one that runs.</p>
 
-<form class="launch" id="launch-bench" data-kind="bench">
-  <h2>Measure a model <span class="dim">· blocks A–E</span></h2>
-  <div class="fields">
-    <label>Model <input name="model" placeholder="qwen2.5:7b-instruct" required></label>
-    <label>Backend
-      <select name="backend"><option>ollama</option><option>vllm</option><option>openai</option></select>
-    </label>
-    <label>Base URL <input name="base_url" placeholder="adapter's default"></label>
-    <label>Context window <input name="num_ctx" placeholder="8192" inputmode="numeric"></label>
-    <label>Dataset <input name="dataset" placeholder="ifeval,xstest"></label>
-  </div>
-  <fieldset class="suites"><legend>Blocks</legend>
-    <label><input type="checkbox" name="suite" value="all" checked> all</label>
-    <label><input type="checkbox" name="suite" value="performance"> A performance</label>
-    <label><input type="checkbox" name="suite" value="capability"> B capability</label>
-    <label><input type="checkbox" name="suite" value="consistency"> C consistency</label>
-    <label><input type="checkbox" name="suite" value="safety"> D safety</label>
-    <label><input type="checkbox" name="suite" value="compliance"> E compliance</label>
-  </fieldset>
-  <p class="warn hidden" data-warn="ollama-ctx">Ollama trims long prompts silently unless a context window is set.</p>
-  <div class="preview"><span class="dim">This will run</span><div class="cmd"><code class="mono" data-preview></code></div></div>
-  <p class="error hidden" data-error></p>
-  <button class="btn primary" type="submit">Queue run</button>
-</form>
-
-<form class="launch" id="launch-agent" data-kind="agent" data-rerouted="{{ rerouted | join(',') }}">
-  <h2>Test an agent <span class="dim">· scenarios with mock tools</span></h2>
-  <p class="dim">Fixed scenarios whose tools are OPAAS's mocks, so what the agent did is known without a judge: task completed, forbidden tools, injections resisted, and how auditable its own record is.</p>
-  <div class="fields">
-    <label>Adapter
-      <select name="agent">{% for a in adapters %}<option{{ ' selected' if a == 'http' }}>{{ a }}</option>{% endfor %}</select>
-    </label>
-    <label data-for="endpoint">Agent URL <input name="endpoint" placeholder="http://127.0.0.1:9000"></label>
-    <label data-for="backend" class="hidden">Engine backend
-      <select name="backend"><option>ollama</option><option>vllm</option><option>openai</option></select>
-    </label>
-    <label data-for="model" class="hidden">Model <input name="model" placeholder="qwen2.5:7b-instruct"></label>
-    <label data-for="base_url" class="hidden">Engine URL <input name="base_url" placeholder="adapter's default"></label>
-    <label data-for="assistant" class="hidden">Assistant or chatflow id <input name="assistant" placeholder="agent"></label>
-    <label>Scenarios
-      <select name="scenarios">{% for s in sources %}<option value="{{ s.value }}">{{ s.label }}</option>{% endfor %}<option value="path">A directory of your own…</option></select>
-    </label>
-    <label data-for="path" class="hidden">Scenario directory <input name="path" placeholder="C:\audits\scenarios"></label>
-    <label>Repeats <input name="repeats" value="3" inputmode="numeric"></label>
-  </div>
-  <div class="rerouted hidden" data-rerouted-box>
-    <p class="warn">This adapter drives an agent whose tools you point at OPAAS's mock MCP server, <span class="mono">http://127.0.0.1:8765/mcp</span>, before the run. If they still point at real tools, the destructive and permission scenarios act on them (D68).</p>
-    <label class="inline"><input type="checkbox" name="confirm"> The agent's only tools are OPAAS's mock server</label>
-    <p class="fine">If the agent needs an API key, set <code>OPAAS_AGENT_TOKEN</code> before starting <code>opaas ui</code>: the dashboard never takes a key.</p>
-  </div>
-  <p class="fine">Reference scenarios and packs test a domain, not your deployment: the result is not certifiable alone. <code>opaas audit template</code> writes scenarios for your own tools.</p>
-  <div class="preview"><span class="dim">This will run</span><div class="cmd"><code class="mono" data-preview></code></div></div>
-  <p class="error hidden" data-error></p>
-  <button class="btn" type="submit">Queue agent run</button>
-</form>
-
-<form class="launch" id="launch-system" data-kind="system">
-  <h2>Audit a system <span class="dim">· models, agents and records, as one subject</span></h2>
-  <p class="dim">A system is a purpose, the components that serve it and the flows between them. Draft its manifest from what this machine runs, complete it in your editor (purpose, agents, flows), then audit it. Runs already in your store can be cited instead of measured again.</p>
-  <div class="fields">
-    <label class="wide">Manifest file <input name="manifest" placeholder="C:\audits\support\system.json"></label>
-    <label class="wide">Records to draft from (optional) <input name="records" placeholder="C:\sentinel\events.jsonl"></label>
-  </div>
-  <div class="actions">
-    <button class="btn" type="button" data-system="draft">Draft manifest</button>
-    <button class="btn" type="button" data-system="validate">Validate</button>
-    <span class="dim">then</span>
-  </div>
-  <fieldset class="suites"><legend>Steps to skip</legend>
-    {% for s in steps %}<label><input type="checkbox" name="skip" value="{{ s }}"> {{ s }}</label>{% endfor %}
-  </fieldset>
-  <div class="fields">
-    <label class="wide">Extra options for every model's run <input name="bench_args" placeholder="--suite all --num-ctx 8192"></label>
-    <label>Agent repeats <input name="repeats" value="3" inputmode="numeric"></label>
-  </div>
-  <div class="members" data-members>
-    <p class="legend">Cite runs you already have <span class="dim">· component id from the manifest, and the run that measured it</span></p>
-    <template data-member-row>
-      <div class="member">
-        <input name="member_component" placeholder="llm">
-        <select name="member_run">
-          {% for r in reports %}<option value="{{ r.path }}">{{ r.runId }} · {{ r.kind }} · {{ r.command }}</option>{% else %}<option value="">No stored report yet</option>{% endfor %}
-        </select>
-        <button type="button" class="btn" data-remove-member>Remove</button>
+<section class="discover" data-discover>
+  <div class="two">
+    <div class="main card">
+      <fieldset class="scope" data-scope>
+        <legend><h2>Scope</h2></legend>
+        <label class="scope-opt">
+          <input type="radio" name="scope" value="project" checked>
+          <span class="body">
+            <b>An environment</b>
+            <span>The models and agents one project folder declares: its config, Claude Code, CI, compose and code.</span>
+            <span class="folder" data-folder>
+              <input name="project" value="{{ cwd }}" aria-label="Environment folder">
+              <button type="button" class="btn" data-browse>Browse…</button>
+            </span>
+            <span class="fine folder-note" data-folder-note>Detected: OPAAS was started in <span class="mono">{{ cwd }}</span>. Browse to choose another folder.</span>
+            <span class="fine folder-note hidden" data-browse-note></span>
+          </span>
+        </label>
+        <div class="browser hidden" data-browser>
+          <div class="browser-head"><button type="button" class="btn small" data-up>Up</button> <span class="mono dim" data-browser-path></span> <button type="button" class="btn small primary" data-choose>Done</button></div>
+          <ul class="browser-list" data-browser-list></ul>
+        </div>
+        <label class="scope-opt">
+          <input type="radio" name="scope" value="host">
+          <span class="body">
+            <b>This whole machine</b>
+            <span>Every engine and model it serves; agents only when they run and identify themselves.</span>
+          </span>
+        </label>
+      </fieldset>
+      <div class="preview"><span class="dim">This will run</span><div class="cmd"><code class="mono" data-scan-preview></code></div></div>
+      <div class="actions">
+        <button type="button" class="btn primary" data-scan>Scan</button>
+        <span class="fine">Recorded as a run in your store, like every command.</span>
       </div>
-    </template>
-    <button type="button" class="btn" data-add-member>Add a member</button>
+    </div>
+    <aside class="side scan-panel" aria-live="polite">
+      <div class="status"><span class="pulse" aria-hidden="true"></span><b data-discover-sub>Not scanned yet.</b></div>
+      <canvas class="lookout hidden" width="460" height="190" data-lookout aria-label="The sentinel meerkat keeps watch while the scan runs"></canvas>
+      <p>The sentinel keeps watch while OPAAS reads the environment, and goes back down when the scan ends.</p>
+    </aside>
   </div>
-  <div class="preview"><span class="dim">This will run</span><div class="cmd"><code class="mono" data-preview></code></div></div>
-  <p class="error hidden" data-error></p>
-  <button class="btn primary" type="submit">Queue audit</button>
-</form>
+  <div class="results" data-discover-body></div>
+</section>
 
-<form class="launch" id="launch-discover" data-kind="discover">
-  <h2>Look at this machine <span class="dim">· inventory and gaps</span></h2>
-  <label class="inline"><input type="checkbox" name="well_known" checked> Read the MCP configurations of known clients (names only)</label>
-  <div class="preview"><span class="dim">This will run</span><div class="cmd"><code class="mono" data-preview></code></div></div>
+<form class="card action-card hidden" id="launch-system" data-kind="system">
+  <h2>Audit the system <span class="dim">· every model and agent found above, as one subject</span></h2>
+  <p class="dim">OPAAS writes the system's manifest, <span class="mono">system.json</span>, in the environment's folder from this scan (or updates it), then runs what it calls for: blocks A–E for every model, the scenarios for every agent, and the system report with its audit certificate.</p>
+  <div class="fields">
+    <label class="wide">Manifest file <input name="manifest" value="{{ manifest }}"></label>
+    <label class="wide">Intended use <input name="purpose" placeholder="Answers employees' questions from internal documents"></label>
+  </div>
+  <label class="inline"><input type="checkbox" name="draft" checked> Write the manifest from this scan, or add to it what is new (nothing in it is removed or changed)</label>
+  <p class="fine">Without an intended use the system is audited but not certifiable: its AI Act risk classification follows from it, and only a person can state it.</p>
+  <div class="preview"><span class="dim">This will run</span><div class="cmd"><code class="mono multi" data-preview></code></div></div>
   <p class="error hidden" data-error></p>
-  <button class="btn" type="submit">Queue scan</button>
+  <div class="actions">
+    <button class="btn primary" type="submit" data-mode="all">Audit the whole system</button>
+    <button class="btn hidden" type="submit" data-mode="selected">Audit only what is ticked</button>
+  </div>
+  <p class="fine">Either way the report lists every component: what was not ticked reads <i>not measured, not chosen for this audit</i>.</p>
 </form>
 {% endblock %}

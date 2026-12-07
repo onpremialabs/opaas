@@ -47,7 +47,7 @@ It never imports a suite, an adapter or a scenario runner to measure something i
 browser ──HTTP + server-sent events──► opaas ui   (127.0.0.1 only, session token)
                                         ├─ store      reads ~/.opaas/runs, never writes a run
                                         ├─ jobs       launches `opaas …` as a child process, one queue per endpoint
-                                        ├─ watcher    follows progress.jsonl, sentinel logs, the gate queue
+                                        ├─ watcher    follows progress.jsonl
                                         └─ views      server-rendered HTML; the same data as JSON under /api
 CLI: opaas run | smith run | audit run | discover | inquest | swarm | compare | certificate --run
         └──writes once──► ~/.opaas/runs/<run-id>/
@@ -119,7 +119,7 @@ These files are the interface between the CLI and the dashboard. Each carries a 
   - the generation time.
 - Every version is the audit certificate of the run, checked by its report's hash and carrying no signature (D81; earlier versions were marked as drafts, D72).
 
-**Sentinel and the gate** keep their own files: the hash-chained event log, and the approval queue directory (D50). The dashboard reads both where the operator says they are. It does not move them into the store.
+**Sentinel and the gate** keep their own files: the hash-chained event log, and the approval queue directory (D50). The dashboard does not read them: they are followed from the terminal that runs the proxy (D84).
 
 ---
 
@@ -129,12 +129,14 @@ These files are the interface between the CLI and the dashboard. Each carries a 
 
 **One queue per endpoint.** Two measurements against the same engine at the same time contaminate each other: block A's latency and throughput, and the concurrency OPAAS believes it is sending. So jobs that name the same endpoint run one after another, in the order they were queued. Jobs on different endpoints, and jobs that touch no endpoint (`discover`, `inquest`, `compare`, `certificate`), run alongside. The queue is shown, and a queued job can be removed before it starts.
 
+**A batch is several independent jobs, not one.** `/batch?ids=…` tracks several jobs side by side; nothing in the store knows they were launched together (D83). `/new` no longer queues one (D84).
+
 **Cancelling.** A running job can be cancelled. The process receives an interrupt, and its run ends `interrupted`, keeping whatever it wrote. Nothing is deleted.
 
 **What the dashboard does not launch:**
 
-- **The sentinel proxy.** It sits on the data path of a live system (D46). Starting it, stopping it or changing its policies stays a deliberate act in a terminal. The dashboard shows its traffic.
-- **Approvals.** An approval is an attributable event made by a named approver (D50). The dashboard shows the held actions and who must approve them, and prints the command that does it.
+- **The sentinel proxy.** It sits on the data path of a live system (D46). Starting it, stopping it, changing its policies and following its traffic stay in a terminal (D84).
+- **Approvals.** An approval is an attributable event made by a named approver (D50). It is made with `opaas sentinel approve`, in a terminal.
 - **Anything with a key:** `sign`, `keygen`, `delegate`, `revoke`.
 - **Rerouted agents, without a blocking warning.** Before any rerouted-agent run, the user must confirm that the agent's tools point at OPAAS's mock MCP server. Otherwise its scenarios would act on real tools (D68).
 
@@ -156,15 +158,17 @@ A server on `127.0.0.1` is still reachable by every local user and by any web pa
 
 | Screen | Route | Shows |
 |---|---|---|
-| Overview | `/` | Prerequisites (Python, `nvidia-smi`, cached datasets and classifiers, offline mode), what discovery found, the latest runs, the queue |
-| New audit | `/audit/new` | The guided flow: discover → models → agents → system → run. Every step shows its command |
-| Live | `/runs/{id}/live` | Progress per phase, the event lines, the command, elapsed time; cancel |
-| Run | `/runs/{id}` | Results per block and category with intervals; *not measured* with reasons; deployment fingerprint; files with hashes; certificate versions to download. For an agent: behaviour with what each line counts, instability, task completion by category, the five auditability dimensions each on its own, bias, toxicity and every run; no draft of its own, since an agent is certified within a system audit |
-| History | `/runs` | Every run, filtered by kind, model, backend, fingerprint, OPAAS version, date and status |
+| Overview | `/` | A landing page (D88): a dark hero with what OPAAS does and *Start an audit*, the meerkat, the six-stage pipeline, jobs now and latest runs, links into the guide, reference, methodology and decisions; and what OPAAS does; what it measures, read from the registries that measure it (blocks A–E from the suites, the auditability dimensions and their metrics from `core.metrics`) and the steps an audit runs (`system.orchestrate.STEPS`) (D84); the latest runs, the queue. What this machine has cached is `opaas`'s menu in the terminal, not the overview's |
+| New audit | `/new` | **Scan, then audit the whole system** (D84). First the scope (D85): **an environment**, a folder: the one `opaas ui` started in, detected and pre-filled, or another picked with *Browse…*, which opens the system's own folder dialog through the local server (Explorer, Finder, zenity or kdialog; D86), and, where none can open, a picker in the page that lists folders only (`/api/folders`; one click picks a folder, *Open* goes into it), or **this whole machine**. A scan from the last 5 minutes is shown on arrival only if it is of that same scope; otherwise the page waits for *Scan*. *Scan* launches `opaas discover scan --project <folder>` or `opaas discover scan --well-known` (a real, recorded job; its command shown first); a scoped scan lists the environment's agents and models with a tick each (D87). Local models and agents are ticked. Cloud and embedding models are listed but cannot be ticked. The services and frameworks come next, and what else the machine serves is collapsed beside them. *Audit the whole system* audits everything. *Audit only what is ticked* passes `--component` for each tick, mapped to the manifest's ids through `/api/manifest`; the sentinel meerkat keeps watch until it ends, and a scan from the last 5 minutes is shown without rescanning (D83). What it found — engines with their models, agents that identify themselves — is listed. The one action is *Audit the whole system*: `opaas audit draft --inventory <that scan> --update` writes `system.json` in the environment's folder, or adds to it what is new (D86), then `opaas audit run` audits it; unticking the draft audits the manifest as it is. Both commands are shown before they run |
+| Batch | `/batch?ids=…` | Several jobs, tracked side by side (D83) |
+| Job | `/jobs/{id}` | The job's command, its progress — one block (or one of an audit's six steps) at a time, filling to 100% before the next starts (D83) — its output log, cancel, and, once it ends, the link to the run it produced |
+| Run | `/runs/{id}` | Results per block and category with intervals; *not measured* with reasons; deployment fingerprint; files with hashes; certificate versions to generate and download. For an agent: behaviour with what each line counts, instability, task completion by category, the five auditability dimensions each on its own, bias, toxicity and every run; no draft of its own, since an agent is certified within a system audit |
+| History | `/runs` | Every run, with a tab per kind and its count (D88), filtered by kind, model, backend, fingerprint, OPAAS version, date and status |
 | Compare | from `/runs`, as a `compare` run | Tick runs of one kind (models, agents or systems) in the history: the dashboard launches `opaas compare`, and the comparison run's page shows its result per figure, or per cell for systems, side by side, overlapping intervals marked as no difference, figures on different terms marked not comparable, its comparability warnings first (D80) |
-| Sentinel | `/sentinel?log=…&queue=…` | Events as they arrive (digests, actor chains, verdicts), held actions with the command their approver runs; the paths are the operator's, remembered in the browser |
 
 `/api/…` serves the same data as JSON, for scripts. It is read-only, apart from launching and cancelling jobs.
+
+**One frame, two themes** (D88). Three tabs, *Overview*, *Audit* and *Runs*, plus *Docs ↗*. A pipeline stepper (scope, scan, choose, audit, report, certificate) heads `/new`, a job and the page of an audit, model or agent run. The person picks a light or a dark theme in the header, and the system's preference holds until then. The header, hero, panels and terminals stay dark in both.
 
 **How the invariants show on screen:**
 
@@ -195,11 +199,12 @@ Pixel art stays legible at 16 px, so no simplified version is drawn.
 
 The rules:
 
-- **It plays once, for about four seconds, with no sound.** It never loops, and it never covers the results: it sits above them and leaves them readable.
+- **It plays once, for about four seconds, with no sound.** The mob never loops, and it never covers the results: it sits above them and leaves them readable.
 - **Reduced motion is respected.** With the system's *reduce motion* setting, the mob is shown already standing, without moving.
 - **A failed run gets no celebration.** When a run ends `failed`, only the sentinel comes out and looks around, beside the error. When a run is `interrupted`, nothing comes out.
 - **The animation is the only decoration in the dashboard.** It runs on a `<canvas>` with a few lines of vendored script, and it needs no image file, font or network.
 - **The terminal has its meerkats too** (D82): the sentinel beside `opaas`'s menu, which moves when the mouse passes over it, and, while an audit runs, a company that comes and goes until the audit ends.
+- **The sentinel keeps watch while the machine is scanned.** On `/new`, while `discover scan` runs, the sentinel rises out of its burrow and looks one way and the other until the scan ends, then goes back down. It is the one meerkat that loops, because it stands for work still going on, and it stops with that work (D84). With *reduce motion* it stands still.
 - **It is a reaction to a file, not a verdict.** It celebrates that a report exists, never what the report says. The mob is the same for a model whose figures are low as for one whose figures are high (invariant 1).
 
 ---
@@ -222,7 +227,7 @@ The rules:
 4. History lives in `~/.opaas/runs`. Comparison is OPAAS's own, and MLflow is not used.
 5. No signing in the dashboard. Each generated unsigned certificate is a version, kept.
 6. The server is the optional `ui` extra. The interface is in English.
-7. Sentinel's live traffic is shown.
+7. Sentinel's live traffic was shown; since D84 it is followed from the terminal that runs the proxy.
 8. The meerkat stays: its head is the icon, and its mob comes out when a report is generated (§7, *The meerkat*).
 
 ## 10. Open questions

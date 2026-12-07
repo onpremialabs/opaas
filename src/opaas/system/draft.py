@@ -13,6 +13,12 @@ the models and tools it called and the flows between them. With records, only
 the models actually used are declared; the others an engine serves are
 noted, not drafted.
 
+**One environment, when the scan was scoped to a folder** (D85): only the
+models its files name and an engine here serves, and only its agents that are
+running, are drafted. Everything else the host serves is counted in a note,
+not drafted; an agent the folder declares that is not running, and a model it
+names that no engine here serves, are noted too.
+
 **A draft is not a declaration.** It writes down what is there, which is not
 the same as what the system is: an engine may serve a model no application
 uses, and an agent nothing identifies and that left no records cannot be
@@ -57,6 +63,12 @@ def draft_manifest(
     notes: list[str] = []
     taken: set[str] = set()
     usage = _usage(records) if records is not None else None
+    scoped = inventory.get("project")
+    wanted: set[str] = set()
+    for model in (scoped or {}).get("models") or []:
+        if model.get("servedBy"):
+            wanted |= {str(model["name"]), f"{model['name']}:latest"}
+    outside = 0
 
     def unique(base: str, suffix: str) -> str:
         candidate = (slugify(base) or "component")[:56]
@@ -79,6 +91,13 @@ def draft_manifest(
             name = str(model.get("name") or "")
             if not name:
                 continue
+            if scoped is not None and name not in wanted:
+                outside += 1
+                continue
+            if scoped is not None and "embed" in name.lower():
+                notes.append(f"{name} is an embedding model: blocks A–E measure generation, so "
+                             "it is not drafted as a model to benchmark.")
+                continue
             if usage is not None and name not in usage["models"]:
                 notes.append(f"{name} is served by {engine.get('kind')} and was not called in "
                              "the records: not drafted.")
@@ -93,7 +112,11 @@ def draft_manifest(
     stack = inventory.get("agentStack") or {}
     model_ids = {c["model"]: c["id"] for c in components if c["kind"] == "model"}
     agent_ids: dict[str, str] = {}
+    running = {a.get("running") for a in (scoped or {}).get("agents") or [] if a.get("running")}
     for agent in stack.get("agentEndpoints") or []:
+        if scoped is not None and agent.get("endpoint") not in running:
+            outside += 1
+            continue
         component_id = unique(str(agent.get("name") or agent.get("kind")), str(agent["kind"]))
         agent_ids[str(agent.get("name"))] = component_id
         components.append({"id": component_id, "kind": "agent", "adapter": agent["adapter"],
@@ -138,6 +161,8 @@ def draft_manifest(
                 components.append({"id": unique(str(tool["name"]), "tool"), "kind": "tool",
                                    "name": str(tool["name"])})
     flows: list[dict[str, str]] = []
+    if scoped is not None:
+        _scope_components(scoped, components, model_ids, agent_ids, unique, flows)
     if usage is not None:
         known = {**model_ids, **tool_ids}
         for actor, target in sorted(usage["edges"]):
@@ -146,7 +171,9 @@ def draft_manifest(
                 if proxy and target in model_ids:
                     flow["via"] = proxy
                 flows.append(flow)
-    for runtime in stack.get("agentRuntimes") or []:
+    if scoped is not None:
+        notes.extend(_scope_notes(scoped, outside))
+    for runtime in [] if scoped is not None else stack.get("agentRuntimes") or []:
         notes.append(
             f"An agent runtime is running ({runtime.get('name') or runtime.get('process')}). "
             "Declare it as an agent component with the adapter and endpoint that reach it: "
@@ -178,6 +205,116 @@ def draft_manifest(
     return manifest, notes
 
 
+def update_manifest(existing: dict[str, Any],
+                    drafted: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """(manifest, notes): `existing`, with what a new draft observed and it lacked added.
+
+    **An update only adds** (D86). Everything a person wrote stays as written:
+    the purpose (unless it is still the marker and the new draft has one), the
+    flows, records, thresholds, declaration and scenarios, and every component,
+    including the ones the host no longer shows; `audit run` reports those as
+    declared and not observed, which is what they are. A component is new when
+    no existing one has its kind and what identifies it (model, endpoint or
+    name).
+    """
+    manifest = dict(existing)
+    components = [dict(c) for c in existing.get("components") or [] if isinstance(c, dict)]
+    known = {_identity(c) for c in components}
+    taken = {str(c.get("id")) for c in components}
+    notes: list[str] = []
+    for component in drafted.get("components") or []:
+        if _identity(component) in known:
+            continue
+        component = dict(component)
+        stem, number = str(component["id"]), 2
+        while component["id"] in taken:
+            component["id"], number = f"{stem}-{number}", number + 1
+        taken.add(component["id"])
+        components.append(component)
+        notes.append(f"Added {component['kind']} {component['id']}: newly observed.")
+    observed = {_identity(c) for c in drafted.get("components") or []}
+    for component in components:
+        if _identity(component) not in observed:
+            notes.append(f"Kept {component.get('kind')} {component.get('id')}: declared and not "
+                         "observed now; the audit will say so.")
+    unwritten = (None, "", PURPOSE_PLACEHOLDER)
+    if manifest.get("purpose") in unwritten and drafted.get("purpose") not in unwritten:
+        manifest["purpose"] = drafted["purpose"]
+    manifest["components"] = components
+    if not any(n.startswith("Added ") for n in notes):
+        notes.insert(0, "Nothing new observed: the manifest's components are unchanged.")
+    return manifest, notes
+
+
+def _identity(component: dict[str, Any]) -> tuple[str, str]:
+    """What makes two components the same one, whatever their ids."""
+    kind = str(component.get("kind"))
+    for field in ("model", "endpoint", "name"):
+        if component.get(field):
+            return kind, f"{field}:{component[field]}"
+    return kind, f"id:{component.get('id')}"
+
+
+def _scope_components(scoped: dict[str, Any], components: list[dict[str, Any]],
+                      model_ids: dict[str, str], agent_ids: dict[str, str], unique: Any,
+                      flows: list[dict[str, str]]) -> None:
+    """The project's own agents that are not running, its cloud models, and their flows (D87).
+
+    A declared agent nothing reaches is drafted with the `declared` adapter:
+    listed, its behaviour not measured until something drives it. A model only
+    a cloud provider serves is an `external` component: listed, never certified
+    (D22). Each agent flows to the model its configuration names.
+    """
+    external: dict[str, str] = {}
+    for model in scoped.get("models") or []:
+        if model.get("servedBy") or not model.get("provider"):
+            continue
+        component_id = unique(str(model["name"]), "external")
+        external[str(model["name"])] = component_id
+        components.append({"id": component_id, "kind": "external",
+                           "provider": str(model["provider"]), "name": str(model["name"]),
+                           "description": f"Named in {', '.join(model.get('files') or [])}."})
+    for agent in scoped.get("agents") or []:
+        if agent.get("running"):
+            continue
+        component_id = unique(str(agent["name"]), str(agent["kind"]))
+        agent_ids.setdefault(str(agent["name"]), component_id)
+        components.append({"id": component_id, "kind": "agent", "adapter": "declared",
+                           "name": str(agent["name"]),
+                           "description": f"{agent.get('basis') or agent['kind']}, declared "
+                           f"in {agent['file']}; not running."})
+        model = agent.get("model")
+        target = (model_ids.get(model) or model_ids.get(f"{model}:latest")
+                  or external.get(model))
+        if model and target:
+            flows.append({"from": component_id, "to": target})
+
+
+def _scope_notes(scoped: dict[str, Any], outside: int) -> list[str]:
+    """What a folder-scoped draft left out, and why (D85, D87)."""
+    notes = []
+    for agent in scoped.get("agents") or []:
+        if not agent.get("running"):
+            notes.append(f"{agent['kind']} agent '{agent['name']}' ({agent['file']}) is not "
+                         "running: drafted with the 'declared' adapter, its behaviour not "
+                         "measured until something drives it.")
+    for model in scoped.get("models") or []:
+        if model.get("servedBy"):
+            continue
+        notes.append(f"{model['name']} is served by {model['provider']}, a cloud provider: "
+                     "drafted as external, listed and never certified." if model.get("provider")
+                     else f"{model['name']} is named in the project and no engine here serves "
+                     "it: pull it, or name its engine with --endpoint. Not drafted.")
+    if not scoped.get("models"):
+        notes.append(f"The project '{scoped.get('root')}' names no model in the files OPAAS "
+                     "reads (a model named only in code is not seen): add the models its agents "
+                     "use as model components.")
+    if outside:
+        notes.append(f"{outside} model(s) and agent(s) this host serves are not the project's: "
+                     "not drafted.")
+    return notes
+
+
 def _usage(records: list[dict[str, Any]]) -> dict[str, Any]:
     """Agents, models and tools that appear in the records, and who called what."""
     agents: set[str] = set()
@@ -202,4 +339,4 @@ def _usage(records: list[dict[str, Any]]) -> dict[str, Any]:
     return {"agents": agents, "models": models, "tools": tools, "edges": edges}
 
 
-__all__ = ["PURPOSE_PLACEHOLDER", "draft_manifest"]
+__all__ = ["PURPOSE_PLACEHOLDER", "draft_manifest", "update_manifest"]

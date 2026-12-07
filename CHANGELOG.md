@@ -23,6 +23,122 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 - Muted text meets contrast in the light theme, and narrow screens no longer
   scroll sideways.
 
+### Changed — the dashboard follows the audit pipeline, light or dark (D88)
+
+- **Overview, Audit, Runs, Docs ↗.** The overview is a landing page with a
+  hero, the six-stage pipeline, the jobs now running, the latest runs, what
+  OPAAS measures, and links into the documentation.
+- **A pipeline stepper** heads the audit: scope, scan, choose, audit,
+  report, certificate.
+- **Runs** has a tab per kind, with its count.
+- **A light and a dark theme**, chosen in the header and remembered in the
+  browser. Until then the system's preference holds.
+
+### Changed — a project scan finds what the project declares, and you choose what to audit (D87)
+
+- **`discover scan --project` reads the whole folder for declarations.**
+  It finds:
+  - the `agents:` of an application's configuration (YAML or JSON) and
+    their models;
+  - the models in each provider section;
+  - Claude Code subagents and Claude Code in CI;
+  - GitHub Copilot's instructions;
+  - compose services;
+  - the frameworks the code imports, and its LangGraph graphs.
+
+  Installed packages (`.venv`, `node_modules`) are skipped.
+- **The draft is the whole environment.** Local models are drafted to
+  benchmark, cloud models as `external`, and every declared agent as a
+  component. An agent nothing drives yet gets the new `declared` adapter,
+  and each agent flows to its model. An empty draft is refused instead of
+  writing an invalid manifest.
+- **`audit run --component ID`** audits only the chosen components; the
+  rest stay in the report as not chosen. *New audit* lists every model and
+  agent with a tick: *Audit the whole system*, or *Audit only what is
+  ticked*.
+
+#### Upgrading
+
+- **New runtime dependency: `pyyaml`** (pinned in `uv.lock`). Run
+  `uv sync`.
+
+### Changed — the manifest is updated, and Browse opens the system's dialog (D86)
+
+- **`opaas audit draft --update`** adds what a new scan observed to an
+  existing manifest. It keeps everything already in it: the purpose,
+  flows, thresholds, and every component, including the ones no longer
+  observed. The dashboard always drafts with it, into
+  `<environment folder>/system.json`, so a second audit no longer fails on
+  the existing file.
+- **Browse… opens the system's own folder dialog**: Explorer on Windows,
+  Finder on macOS, zenity or kdialog on Linux. Without a desktop it falls
+  back to the page's folder list.
+
+### Added — audit one environment, not the whole host (D85)
+
+- **`opaas discover scan --project DIR`** and **`opaas audit draft
+  --project DIR`** scope the audit to one project folder. The scan reads
+  that folder's MCP configurations and skills, the agents its
+  `langgraph.json`, A2A card and n8n or Flowise exports declare, and the
+  models those exports name. The host's engines and listeners are still
+  observed, and the inventory says which agents run and which models are
+  served. A scoped draft takes only the environment's models and running
+  agents, and leaves a note for the rest.
+- **The dashboard's *New audit* asks for the scope first**: an environment
+  or this whole machine. The folder `opaas ui` started in is detected and
+  pre-filled. *Browse…* picks another with one click, and *Open* goes into
+  a folder. Pressing *Scan* is all that is left to do.
+
+### Changed — the dashboard scans, then audits the whole system (D84)
+
+- **`/new` has one path.** *Scan* runs `opaas discover scan` while the
+  sentinel meerkat keeps watch, and lists what it found. **Audit the whole
+  system** drafts the manifest from that scan (`opaas audit draft
+  --inventory`, with the intended use if you give it) and audits it
+  (`opaas audit run`). The per-model and per-agent pickers, the batch launch
+  and the free-text forms are gone from the page.
+- **The Sentinel tab is gone.** The proxy's traffic and approvals are
+  followed from the terminal that runs it.
+- **The overview says what OPAAS does and what it measures**: blocks A–E,
+  the auditability dimensions with their metrics, and the six steps an
+  audit runs, read from the code that runs them.
+
+#### Upgrading
+
+- To audit a single model or agent, run `opaas run` or `opaas smith run`
+  in a terminal; the dashboard no longer has forms for them.
+- To audit a manifest you completed by hand, untick the draft on `/new`:
+  a draft never overwrites an existing manifest.
+
+### Added — the dashboard scans before it asks, and shows an audit's own steps (D83)
+
+- **`/new` scans this machine first.** It launches `opaas discover scan`
+  (a real, recorded job, reusing one from the last 5 minutes if there is
+  one) and offers what it found — engines, their models, and agents that
+  identify themselves — as checkboxes, instead of asking for a model id,
+  backend and URL up front. The old free-text forms are kept, collapsed
+  under "set it up by hand", for an engine the scan cannot reach.
+- **Ticking several models or agents queues one job per selection**, landing
+  on a new `/batch` page that tracks all of them together.
+- **A block's progress bar now fills to 100% and closes before the next
+  one starts**, instead of stalling at whatever share of the whole run it
+  happened to be when that block's last line arrived.
+- **`opaas audit run`'s six steps (discover, bench, smith, sentinel,
+  inquest, swarm) now show live** in the dashboard, each with whichever
+  of its invocations are running — several models under "bench" show as
+  several. A step without its own percent (every one but "bench") shows
+  running or done, never an invented number.
+
+### Fixed — a dashboard-launched system audit pointed at the wrong run
+
+- `opaas audit run`'s own steps each open their own run in the same
+  process, sharing the dashboard's job id; the "run a job produced" lookup
+  picked whichever of those happened to exist last, not the audit itself.
+  That made the "Report ready" link and the certificate button land on a
+  step's run instead of the audit's, for a system audit launched from the
+  dashboard. Fixed to the run with the earliest start time, which is always
+  the one the job line launched.
+
 ### Added — a full-screen `opaas`, and one way of speaking (D82)
 
 - **`opaas` in a terminal opens a full screen.** The meerkat of the cover page
