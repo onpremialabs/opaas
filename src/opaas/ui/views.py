@@ -253,10 +253,35 @@ def run_page(store: Path, run_id: str) -> dict[str, Any]:
         "files": [{"name": n, "digest": d, "check": checks.get(n, "unchecked")}
                   for n, d in record.get("files", {}).items()],
         "progress": progress[-40:],
-        "report": _report(directory / found) if found else None,
+        "report": _report(directory / found) if found else _scan(directory, record),
         "reportFile": found,
         "drafts": drafts,
     }
+
+
+def _scan(directory: Path, record: dict[str, Any]) -> dict[str, Any] | None:
+    """A `discover` run's own document: what was found, or which gaps. Not a report.
+
+    Kept out of `REPORTS`: a scan is neither compared nor certified.
+    """
+    if record.get("kind") != "discover":
+        return None
+    for name in record.get("files", {}):
+        if not name.endswith(".json"):
+            continue
+        try:
+            payload = json.loads((directory / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if payload.get("kind") == "inventory":
+            inventory = payload.get("inventory") or {}
+            return {"kind": "inventory", "inventory": inventory,
+                    "stack": inventory.get("agentStack") or {},
+                    "project": inventory.get("project")}
+        if payload.get("kind") == "gap-scan":
+            return {"kind": "gaps", "findings": payload.get("findings", []),
+                    "counts": payload.get("counts", {}), "note": payload.get("note")}
+    return None
 
 
 def report_name(directory: Path, record: dict[str, Any]) -> str | None:
