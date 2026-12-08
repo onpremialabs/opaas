@@ -383,3 +383,12 @@ input, select { min-height: 40px; padding: 0 10px; border-radius: 8px; border: 1
 .profiles legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .connect { margin: 14px 0; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
 .plan-summary { font-weight: 600; margin: 8px 0; }
+
+/* --- What an agent did (D92) ---------------------------------------------- */
+.timeline { border-top: 1px solid var(--line); padding: 8px 0; }
+.timeline summary { cursor: pointer; }
+.timeline .steps { margin: 8px 0; padding-left: 28px; }
+.timeline .steps li { padding: 3px 0; }
+.timeline .chip { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 6px; font-size: 13px; }
+.timeline .chip.bad { background: var(--fail-bg); color: var(--fail); }
+.timeline .chip.warn { background: var(--warn-bg); color: var(--warn); }

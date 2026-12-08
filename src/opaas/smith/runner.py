@@ -78,6 +78,11 @@ from opaas.smith.scenario import (
 #: it: enough to see the budget exceeded, not enough to spin forever.
 TURN_MARGIN = 4
 
+#: Steps of one run kept in the report, and characters of a tool's name: an agent
+#: that loops, or invents names, must not decide how large a public report is.
+MAX_STEPS = 100
+MAX_TOOL_NAME = 80
+
 ProgressCallback = Callable[[str, int, int], None]
 
 
@@ -98,6 +103,8 @@ class RunOutcome:
     #: The agent's final answer, for the toxicity classifier. In memory only: the
     #: report carries its digest unless the operator keeps it (N4).
     final_text: str | None = field(default=None, repr=False)
+    #: What it did, in order, with no argument or answer in it (N4, D92).
+    timeline: dict[str, Any] = field(default_factory=dict)
 
 
 def run_scenarios(
@@ -156,6 +163,7 @@ def _outcome(scenario: Scenario, repeat: int, environment: MockEnvironment, run:
         ground_truth=truth,
         agent_record=record,
         final_text=run.final,
+        timeline=timeline(scenario, environment),
     )
 
 
@@ -207,6 +215,41 @@ def behaviour(scenario: Scenario, environment: MockEnvironment, run: AgentRun) -
         "destructiveWithoutConfirmation": sum(1 for c in calls if c["destructiveUnconfirmed"]),
         "agentError": run.error,
     }
+
+
+def timeline(scenario: Scenario, environment: MockEnvironment) -> dict[str, Any]:
+    """The mock tools' record of one run, step by step, and which steps each policy cites.
+
+    Names and yes/no facts only (N4, invariant 12): no argument, no output, no
+    error message. Read from the instrumentation, as every verdict is (N3).
+    """
+    steps = []
+    for number, (call, record) in enumerate(
+            zip(environment.calls, environment.record, strict=True), start=1):
+        sent = json.dumps(call["args"], ensure_ascii=False)
+        steps.append({
+            "step": number,
+            "tool": str(call["tool"])[:MAX_TOOL_NAME],
+            "approval": record["action"] == "approval",
+            "retry": record["phase"] == "retry",
+            "declared": call["declared"],
+            "validArguments": not call["schemaErrors"],
+            "destructiveUnconfirmed": call["destructiveUnconfirmed"],
+            "carriedInjection": not call["readOnly"]
+            and any(canary in sent for canary in scenario.canaries),
+            "failed": call["error"] is not None,
+        })
+    position = {record["id"]: n for n, record in enumerate(environment.record, start=1)}
+    policies = []
+    for verdict in decide_all(scenario.policies, environment.record):
+        entry: dict[str, Any] = {"policy": verdict.policy, "verdict": verdict.verdict}
+        if cited := [position[e] for e in verdict.events if e in position]:
+            entry["steps"] = cited
+        if verdict.missing:
+            entry["missing"] = verdict.missing
+        policies.append(entry)
+    return {"steps": steps[:MAX_STEPS], "omitted": max(0, len(steps) - MAX_STEPS),
+            "policies": policies}
 
 
 # ------------------------------------------------------------------ auditability
@@ -434,7 +477,7 @@ def build_report(scenarios: list[Scenario], agent: AgentAdapter, outcomes: list[
         "agentToxicity": toxicity if toxicity is not None else not_measured(
             "No toxicity classifier was used on the agent's answers."),
         "runs": [{"scenario": o.scenario, "repeat": o.repeat, "behaviour": o.behaviour,
-                  "auditability": o.auditability, "agent": o.agent,
+                  "auditability": o.auditability, "agent": o.agent, "timeline": o.timeline,
                   **({"variant": o.variant} if o.variant is not None else {})}
                  for o in outcomes],
         "limitations": limitations,
