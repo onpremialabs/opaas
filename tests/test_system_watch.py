@@ -97,6 +97,20 @@ def test_audit_draft_writes_a_valid_manifest_and_never_overwrites(tmp_path):
     assert again.exit_code == 2 and "never overwrites" in " ".join(again.output.split())
 
 
+def test_a_draft_of_one_environment_is_named_after_its_project(tmp_path):
+    inventory = tmp_path / "inventory.json"
+    inventory.write_text(json.dumps({"kind": "inventory", "inventory": {
+        **INVENTORY, "project": {"name": "support-bot",
+                                 "models": [{"name": "qwen", "servedBy": "ollama"}]}}}),
+                         encoding="utf-8")
+    for args, expected in (([], "support-bot"), (["--id", "chosen"], "chosen")):
+        out = tmp_path / f"{expected}.json"
+        result = runner.invoke(app, ["audit", "draft", "-i", str(inventory), "-o", str(out),
+                                     *args])
+        assert result.exit_code == 0, result.output
+        assert json.loads(out.read_text(encoding="utf-8"))["id"] == expected
+
+
 # --------------------------------------------------------------------- watch
 
 

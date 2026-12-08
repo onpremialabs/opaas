@@ -390,6 +390,15 @@ _MARKS = {"measured": ("●", "measured"), "not-measured": ("○", "not measured
           "not-applicable": ("·", "not applicable")}
 
 
+def stated_purpose(system: dict[str, Any]) -> str:
+    """The intended use as a reader should see it: the draft's marker is not one.
+
+    The report keeps the marker, and with it the reason the system is not certifiable.
+    """
+    purpose = str(system.get("purpose") or "")
+    return "Intended use not stated." if purpose.startswith("TO COMPLETE") else purpose
+
+
 def coverage_table_html(coverage: dict[str, dict[str, str]]) -> str:
     """Components × dimensions, one mark per cell: whether measured, never how well."""
     head = "".join(f"<th>{esc(label)}</th>" for _, label in DIMENSION_COLUMNS)
@@ -503,7 +512,7 @@ def _render_system_certificate(
     return _layout(
         f"OPAAS system certificate — {entry.model}",
         f"""<h1>{esc(entry.model)}</h1>
-<p class="subtitle">{esc(entry.system.get("purpose", ""))}</p>
+<p class="subtitle">{esc(stated_purpose(entry.system))}</p>
 <p><span class="state {"complete" if entry.complete else "partial"}">{esc(label)}</span></p>
 <p class="identifier">{esc(public_identifier(credential))}</p>
 

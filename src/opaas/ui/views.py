@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from opaas.core.store import RUN_FILE, StoreError, list_runs, load_run, read_progress, verify_files
+from opaas.web.site import stated_purpose
 
 #: Where a run keeps the report the pages summarise, in order of preference.
 REPORTS = ("report.json", "system-audit/system-report.json", "comparison.json")
@@ -840,8 +841,10 @@ def _system(payload: dict[str, Any]) -> dict[str, Any]:
     certifiability = payload.get("certifiability", {})
     return {
         "kind": "system",
-        "model": f"System · {system.get('id', 'unnamed')}",
-        "purpose": system.get("purpose"),
+        # `system` is the id a draft takes when nothing names it: not worth saying twice.
+        "model": ("System audit" if system.get("id") in (None, "system")
+                  else f"System · {system['id']}"),
+        "purpose": stated_purpose(system),
         "certifiable": certifiability.get("certifiable"),
         "reasons": certifiability.get("reasons", []),
         "behaviourAxis": [AXIS_LABELS[d] for d in BEHAVIOUR_AXIS],
