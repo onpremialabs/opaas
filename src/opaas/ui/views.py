@@ -910,7 +910,10 @@ def _system(payload: dict[str, Any]) -> dict[str, Any]:
              "responsibilityAttribution": "Responsibility attribution",
              "evidenceIntegrity": "Evidence integrity", "degradation": "Degradation"}
     card = [{"question": q, "dimension": names.get(entry.get("dimension"), entry.get("dimension")),
-             "answers": len(entry.get("answers", [])), "gaps": entry.get("gaps", []),
+             "answers": len(entry.get("answers", [])),
+             # Some gaps are named by the dimension's key in the report: say its name.
+             "gaps": [{**gap, "aspect": names.get(gap.get("aspect"), gap.get("aspect"))}
+                      for gap in entry.get("gaps", [])],
              "notApplicable": entry.get("notApplicable", [])}
             for q, entry in payload.get("card", {}).items()]
     system = payload.get("system", {})

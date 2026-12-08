@@ -239,8 +239,9 @@ def run_audit(
             run.steps.append(StepOutcome(
                 "smith", component.id, "skipped",
                 "no operator scenarios in the manifest: only the reference set ran, which is "
-                "not certifiable for this deployment (D47). Scenario templates generated from "
-                "the manifest arrive in phase S4"))
+                "not certifiable for this deployment (D47). Write your own with `opaas audit "
+                "template <manifest>`, list them under 'scenarios' in the manifest and run the "
+                "audit again"))
 
     # 4. sentinel
     for component in manifest.components:
