@@ -326,7 +326,7 @@ a.doc-card span { font-size: 14px; color: var(--ink-2); }
 
 .job-hero { background: var(--frame); color: var(--frame-ink); padding: 30px 32px; }
 .job-hero .in { max-width: 1180px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
-.job-hero .copy { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.job-hero .in > .copy { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .job-hero h1 { color: var(--frame-ink); margin: 0; }
 .job-hero .where-line { font: 13px var(--mono); color: var(--frame-ink-3); }
 .job-hero .cmd { margin: 0; }
@@ -373,3 +373,8 @@ input, select { min-height: 40px; padding: 0 10px; border-radius: 8px; border: 1
 /* Nor has a folder path. */
 .scope { grid-template-columns: minmax(0, 1fr); }
 .scope-opt, .scope-opt .body, .folder { min-width: 0; overflow-wrap: anywhere; }
+
+/* The plan, before anything is launched (D89). */
+.profiles { border: 0; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 10px; min-width: 0; }
+.profiles legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.plan-summary { font-weight: 600; margin: 8px 0; }

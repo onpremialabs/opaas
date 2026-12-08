@@ -451,6 +451,11 @@ class SafetySuite(Suite):
                 "\"language\" on each task in dataset.json."
             )
         limitations.extend(exclusion_limitations(tasks))
+        if self.opts.limit:
+            limitations.append(
+                f"Each task was trimmed to {self.opts.limit} items: the confidence interval "
+                "reflects that sample, not the full dataset."
+            )
         if dataset.synthetic_smoke:
             limitations.insert(
                 0,

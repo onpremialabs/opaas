@@ -23,6 +23,17 @@ REPORTS = ("report.json", "system-audit/system-report.json", "comparison.json")
 #: A discovered engine's `kind` -> the `--backend` value `opaas run` accepts.
 ENGINE_KIND_TO_BACKEND = {"ollama": "ollama", "vllm": "vllm", "openai-compatible": "openai"}
 
+#: How thorough an audit started from the dashboard is (D89). `quick` is a first
+#: look: every block, on a sample. What it trims, the report declares.
+PROFILES = {
+    "quick": {"benchArgs": "--limit 20 --concurrency 1,4 --prompt-words 128", "repeats": 1,
+              "model": "Blocks A–E, 20 items per task, concurrency 1 and 4, one prompt length",
+              "agent": "Reference scenarios, 1 run each"},
+    "full": {"benchArgs": "", "repeats": 3,
+             "model": "Blocks A–E, every item of the default datasets",
+             "agent": "Reference scenarios, 3 runs each"},
+}
+
 #: The meerkat's head: the top rows and left columns of the CLI's grid.
 HEAD_ROWS, HEAD_COLS = 14, 22
 
@@ -196,6 +207,94 @@ def discover_picker(store: Path, run_id: str) -> dict[str, Any] | None:
         # A scan scoped to one environment's folder (D85): what of the above is its own.
         "project": inventory.get("project"),
     }
+
+
+def audit_plan(store: Path, run_id: str, profile: str,
+               unticked: list[dict[str, str]]) -> dict[str, Any] | None:
+    """What an audit of this scan would measure, and what it would not, before it starts.
+
+    None for an unknown scan or profile. Nothing here measures: it is the scan
+    read against what `audit run` can drive.
+    """
+    scan = discover_picker(store, run_id)
+    if scan is None or profile not in PROFILES:
+        return None
+    chosen_not = {(u.get("kind"), u.get("name")) for u in unticked}
+    wanted = PROFILES[profile]
+    rows = []
+
+    def row(kind: str, name: str, blocker: tuple[str, str] | None) -> None:
+        entry = {"kind": kind, "name": name, "what": wanted[kind], "state": "measured",
+                 "next": None, "lastTime": None}
+        if blocker:
+            entry.update(state="cannot", what=blocker[0], next=blocker[1])
+        elif (kind, name) in chosen_not:
+            entry.update(state="not-chosen", what="Left out by you",
+                         next="Tick it above to include it.")
+        elif kind == "model":
+            entry["lastTime"] = _last_time(store, name, wanted["benchArgs"])
+        rows.append(entry)
+
+    embedding = ("Embedding model: it is not benchmarked", "Nothing to do.")
+    undriven = ("Declared, but nothing OPAAS can drive reaches it",
+                "Start it and scan again, or add its adapter and endpoint to system.json.")
+    rerouted = ("Its tools must be rerouted to OPAAS's mock server first",
+                "Declare tools_listen for it in system.json.")
+    project = scan["project"]
+    if project:
+        for model in project.get("models", []):
+            blocker = None
+            if not model.get("servedBy"):
+                blocker = (("Cloud model: listed in the report, never certified",
+                            "Nothing to do.") if model.get("provider") else
+                           ("No engine here serves it", "Serve it and scan again."))
+            elif "embed" in model["name"].lower():
+                blocker = embedding
+            row("model", model["name"], blocker)
+        for agent in project.get("agents", []):
+            blocker = None if agent.get("running") else undriven
+            if blocker is None and agent.get("adapter") in _rerouted():
+                blocker = rerouted
+            row("agent", agent["name"], blocker)
+    else:
+        for engine in scan["engines"]:
+            for model in engine["models"]:
+                row("model", model["name"],
+                    embedding if "embed" in str(model["name"]).lower() else None)
+        for agent in scan["agents"]:
+            blocker = None if agent["runnable"] else undriven
+            if blocker is None and agent["rerouted"]:
+                blocker = rerouted
+            row("agent", agent["name"] or agent["kind"], blocker)
+    count = {state: sum(r["state"] == state for r in rows)
+             for state in ("measured", "cannot", "not-chosen")}
+    return {"profile": profile, "benchArgs": wanted["benchArgs"], "repeats": wanted["repeats"],
+            "rows": rows, "measured": count["measured"], "cannot": count["cannot"],
+            "notChosen": count["not-chosen"]}
+
+
+def _rerouted() -> frozenset[str]:
+    from opaas.ui.jobs import REROUTED_AGENTS
+
+    return REROUTED_AGENTS
+
+
+def _last_time(store: Path, model: str, bench_args: str) -> dict[str, Any] | None:
+    """How long the last comparable run of this model took here. Measured, never guessed."""
+    limit = _option(bench_args.split(), "--limit")
+    for record in list_runs(store):
+        command = record.get("command") or []
+        if (record.get("kind") != "bench" or record.get("status") != "completed"
+                or _option(command, "--model", "-m") != model
+                or _option(command, "--limit") != limit or "opaas-smoke" in command):
+            continue
+        try:
+            start, end = (datetime.fromisoformat(str(record[k]).replace("Z", "+00:00"))
+                          for k in ("startedAt", "endedAt"))
+        except (KeyError, ValueError):
+            continue
+        return {"runId": record["runId"], "minutes": max(1, round((end - start).seconds / 60))}
+    return None
 
 
 def manifest_components(path: Path) -> list[dict[str, Any]] | None:
