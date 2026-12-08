@@ -10,6 +10,12 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Fixed — the overview no longer promises a signed certificate
+
+- It said the result is a signed certificate anyone can verify offline. The
+  audit certificate is self-attested and unsigned, and is checked by the
+  report's SHA-256 (D81).
+
 ### Changed — the dashboard shows the plan before it launches (D89)
 
 - *Audit* lists what will and will not be measured, why, and what to do,
