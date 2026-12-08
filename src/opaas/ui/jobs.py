@@ -79,8 +79,24 @@ def check_command(args: Sequence[str], *, confirmed_rerouted: bool = False) -> N
                        "run, or its scenarios act on real tools (D68). Confirm it to go on.")
 
 
+#: The queue of a system audit: it shares no engine with anything else.
+EVERY_ENGINE = "every engine"
+
+
+def _same_queue(a: str, b: str) -> bool:
+    """Whether two jobs could be measuring one engine at the same time."""
+    if EVERY_ENGINE in (a, b):
+        return True
+    # `localhost` and `127.0.0.1` are one engine written two ways.
+    return a.replace("//localhost", "//127.0.0.1") == b.replace("//localhost", "//127.0.0.1")
+
+
 def endpoint_of(args: Sequence[str]) -> str | None:
     """The engine or agent a command talks to: its queue. None for none."""
+    # A system audit's engines are in its manifest, which the draft queued just
+    # before may not have written yet: it waits for all of them instead.
+    if list(args[:2]) == ["audit", "run"]:
+        return EVERY_ENGINE
     explicit = _option(args, "--base-url") or _option(args, "--endpoint")
     if explicit:
         return explicit.rstrip("/")
@@ -172,23 +188,22 @@ class JobManager:
     def queue(self) -> list[Job]:
         return sorted(self.jobs.values(), key=lambda j: j.created)
 
-    def _busy(self, endpoint: str | None) -> bool:
-        return endpoint is not None and any(
-            j.status == "running" and j.endpoint == endpoint for j in self.jobs.values())
-
     def _pump(self) -> None:
         """Starts every queued job whose endpoint is free, oldest first."""
         with self._lock:
             starting = []
-            claimed: set[str] = set()
+            # Held by a running job, or awaited by an older queued one: a younger
+            # job never overtakes it, so a system audit is not starved.
+            held = [j.endpoint for j in self.jobs.values()
+                    if j.status == "running" and j.endpoint is not None]
             for job in self.queue():
                 if job.status != "queued":
                     continue
-                if job.endpoint is not None and (self._busy(job.endpoint)
-                                                 or job.endpoint in claimed):
-                    continue
                 if job.endpoint is not None:
-                    claimed.add(job.endpoint)
+                    free = not any(_same_queue(job.endpoint, other) for other in held)
+                    held.append(job.endpoint)
+                    if not free:
+                        continue
                 job.status = "running"
                 starting.append(job)
         for job in starting:
