@@ -190,6 +190,24 @@ def test_two_jobs_on_one_endpoint_run_one_after_the_other(client, launched):
     assert client.get(f"/api/jobs/{second['id']}").json()["status"] == "running"
 
 
+def test_a_system_audit_shares_no_engine_with_another_job(client, launched):
+    """Its engines are in the manifest, so it waits for every engine and holds them all."""
+    run = ["run", "--model", "m", "--backend", "ollama"]
+    first = _post(client, "/api/jobs", {"args": run}).json()
+    audit = _post(client, "/api/jobs", {"args": ["audit", "run", "system.json"]}).json()
+    later = _post(client, "/api/jobs", {"args": [*run, "--base-url", "http://other.test"]}).json()
+    scan = _post(client, "/api/jobs", {"args": ["discover", "scan"]}).json()
+    assert [j["status"] for j in (first, audit, later, scan)] == [
+        "running", "queued", "queued", "running"]
+
+
+def test_localhost_and_its_address_are_one_queue(client):
+    run = ["run", "--model", "m", "--backend", "ollama", "--base-url"]
+    _post(client, "/api/jobs", {"args": [*run, "http://localhost:11434"]})
+    other = _post(client, "/api/jobs", {"args": [*run, "http://127.0.0.1:11434"]}).json()
+    assert other["status"] == "queued"
+
+
 def test_a_queued_job_can_be_cancelled_before_it_starts(client):
     args = ["run", "--model", "m", "--backend", "ollama", "--base-url", "http://gpu.test:1"]
     _post(client, "/api/jobs", {"args": args})

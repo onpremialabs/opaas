@@ -10,6 +10,12 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Fixed — a system audit waits its turn at the engine
+
+- `opaas audit run` launched from the dashboard ran alongside other jobs,
+  which could share its engine and distort block A. It now runs with no other
+  engine job, and `localhost` and `127.0.0.1` count as one engine.
+
 ### Fixed — a TTFT that was not measured is declared, and a scan has a page
 
 - Block A says which scenarios have completed requests without a time to first
