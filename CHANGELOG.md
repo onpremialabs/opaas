@@ -10,6 +10,11 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Fixed — light and dark mode change the whole dashboard (D90)
+
+- The header, the hero and the panels stayed dark in light mode. They follow the
+  theme now; only the terminals are dark in both.
+
 ### Fixed — the system's certificate and title
 
 - The run page of a system audit said there was no certificate although the
