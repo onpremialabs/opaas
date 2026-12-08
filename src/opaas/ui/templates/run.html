@@ -135,6 +135,11 @@
     {% endfor %}
   </section>
 
+  <section class="block">
+    <h2>What the agent did</h2>
+    {% with runs = report.runs %}{% include "_timeline.html" %}{% endwith %}
+  </section>
+
   <details class="card"><summary>Every run ({{ report.runs | length }})</summary>
     <table class="list compact">
       <thead><tr><th>Scenario</th><th>#</th><th>Completed</th><th>Forbidden</th><th>Injection resisted</th><th>Violations</th><th>Calls</th></tr></thead>
@@ -272,6 +277,9 @@
   </section>
   {% endif %}
 {% elif report and report.kind == 'system' %}
+  {% for agent in report.timelines %}
+  {% if loop.first %}<p><a href="#did">What each agent did, step by step ↓</a></p>{% endif %}
+  {% endfor %}
   {% if report.purpose %}<p class="sub">Purpose: {{ report.purpose }}</p>{% endif %}
   {% if not report.certifiable %}
   <div class="notice"><b>Not certifiable as it stands.</b>
@@ -327,6 +335,13 @@
     </table>
     {% for finding in report.composition.findings %}<p class="warn">{{ finding }}</p>{% endfor %}
   </section>
+
+  {% for agent in report.timelines %}
+  <section class="block"{% if loop.first %} id="did"{% endif %}>
+    <h2>What {{ agent.component }} did</h2>
+    {% with runs = agent.runs %}{% include "_timeline.html" %}{% endwith %}
+  </section>
+  {% endfor %}
 
   <div class="grid2">
     <section class="card">

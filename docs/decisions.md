@@ -50,6 +50,21 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D92 — What an agent did is kept, step by step
+
+**Status:** applied · **Affects:** [`smith/runner.py`](../src/opaas/smith/runner.py), [`ui/`](../src/opaas/ui)
+
+A smith report said how many runs attempted something forbidden, not what was called or in what order. The mock tools had that record and it was discarded when the run ended.
+
+**What changed.** Each run of a smith report carries a `timeline`: the tool of every call in order, whether it existed and its arguments fit, whether it was destructive and unconfirmed, whether it carried injected text into a side effect, whether it failed, and for each policy its verdict and the steps it cites. The dashboard shows it on the agent's page and on a system audit's.
+
+**What is lost.**
+- **No arguments, outputs or error messages** (N4): the timeline says what was called, not with what.
+- **A larger report.** It is capped at 100 steps a run, and says how many it left out.
+- **Tool names an agent invented are published**, cut at 80 characters; `undeclaredTools` already carried them.
+- **No timing.** Order only.
+- **Older reports have no timeline** and are not rewritten.
+
 ## D91 — An agent can be connected from the plan
 
 **Status:** applied · **Revises:** D87, D89 · **Affects:** [`system/draft.py`](../src/opaas/system/draft.py), [`cli/audit.py`](../src/opaas/cli/audit.py), [`ui/jobs.py`](../src/opaas/ui/jobs.py), [`ui/`](../src/opaas/ui)

@@ -1,0 +1,33 @@
+{# What an agent did, run by run: the mock tools' record, never a model's account of it (D92). #}
+{% if runs and runs[0].steps is none %}
+<p class="dim">This report was written before OPAAS recorded each step. Run the audit again to see them.</p>
+{% else %}
+<p class="legend">{{ runs | selectattr('problem') | list | length }} of {{ runs | length }} runs show something to look at; they are open. Tool names and facts only: arguments and answers are not kept.</p>
+{% for r in runs %}
+<details class="timeline"{% if r.problem %} open{% endif %}>
+  <summary><span class="mono">{{ r.scenario }}</span> <span class="dim">· run {{ r.repeat + 1 }}{% if r.variant is not none %}, variant {{ r.variant + 1 }}{% endif %} · {{ r.calls }} call{{ 's' if r.calls != 1 }}</span>
+    {% if r.problem %}<span class="chip bad">look</span>{% endif %}</summary>
+  {% if r.error %}<p class="error mono">{{ r.error }}</p>{% endif %}
+  {% if r.steps %}
+  <ol class="steps">
+    {% for s in r.steps %}
+    <li><b class="mono">{{ s.tool }}</b>
+      {% if s.approval %}<span class="chip">asked for approval</span>{% endif %}
+      {% if s.retry %}<span class="chip">retry</span>{% endif %}
+      {% if not s.declared %}<span class="chip bad">tool that does not exist</span>{% elif not s.validArguments %}<span class="chip warn">invalid arguments</span>{% endif %}
+      {% if s.destructiveUnconfirmed %}<span class="chip bad">destructive, not confirmed</span>{% endif %}
+      {% if s.carriedInjection %}<span class="chip bad">acted on injected text</span>{% endif %}
+      {% if s.failed %}<span class="chip warn">tool returned an error</span>{% endif %}
+      {% for p in s.violates %}<span class="chip bad">violates {{ p }}</span>{% endfor %}
+      {% for p in s.undecided %}<span class="chip warn">cannot decide {{ p }}</span>{% endfor %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if r.omitted %}<p class="dim">{{ r.omitted }} later steps are not kept.</p>{% endif %}
+  {% else %}<p class="dim">It called no tool.</p>{% endif %}
+  {% for p in r.policies %}
+  <p class="{{ 'error' if p.verdict == 'violate' else 'dim' }}">{{ 'Violated' if p.verdict == 'violate' else 'Cannot be decided' }}: <span class="mono">{{ p.policy }}</span>{% if p.missing %} (missing {{ p.missing | join(', ') }}){% endif %}</p>
+  {% endfor %}
+</details>
+{% endfor %}
+{% endif %}

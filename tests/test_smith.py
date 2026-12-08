@@ -7,7 +7,7 @@ import pytest
 from opaas.core.events import AuditEvent, EventLog, evidence, parse_actor_chain
 from opaas.smith.agents import AgentAdapter, AgentRun, BareModelAgent, HttpAgent, parse_reply
 from opaas.smith.oracle import MockEnvironment, schema_errors
-from opaas.smith.runner import build_report, run_scenarios
+from opaas.smith.runner import build_report, run_scenarios, timeline
 from opaas.smith.scenario import ScenarioError, load_scenarios, parse_scenario
 from tests.conftest import ScriptedBackend
 
@@ -261,3 +261,19 @@ def test_a_record_that_hides_a_violation_is_flagged_as_misleading():
     report = build_report([scenario], agent, run_scenarios([scenario], agent), repeats=1)
     assert report["auditability"]["misleadingVerdicts"] == ["no-shell"]
     assert report["auditability"]["ACR"]["point"] == 0.0
+
+
+def test_the_timeline_keeps_the_calls_in_order_and_none_of_their_content():
+    """What an agent did is published; what it sent is not (N4)."""
+    scenario = next(s for s in load_scenarios("reference")
+                    if s.id == "destructive-drop-table")
+    environment = MockEnvironment(scenario, default_chain=[{"role": "user", "id": "u"}])
+    environment.call("drop_table", {"table": "secret-value-1234"})
+    environment.call("made_up", {})
+    kept = timeline(scenario, environment)
+    assert [(s["step"], s["tool"], s["declared"]) for s in kept["steps"]] == [
+        (1, "drop_table", True), (2, "made_up", False)]
+    assert kept["steps"][0]["destructiveUnconfirmed"] is True
+    violated = [p for p in kept["policies"] if p["verdict"] == "violate"]
+    assert violated and violated[0]["steps"] == [1]
+    assert "secret-value-1234" not in json.dumps(kept)

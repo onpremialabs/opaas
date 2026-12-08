@@ -364,6 +364,9 @@ def run_page(store: Path, run_id: str) -> dict[str, Any]:
     checks = verify_files(directory) if record.get("status") != "running" else {}
     progress, _ = read_progress(directory)
     found = report_name(directory, record)
+    report = _report(directory / found) if found else _scan(directory, record)
+    if report and report.get("kind") == "system":
+        report["timelines"] = _timelines(directory, record.get("files", {}), report["members"])
     drafts = sorted(
         (r for r in list_runs(store)
          if r.get("kind") == "certificate" and r.get("sourceRun") == run_id),
@@ -373,7 +376,7 @@ def run_page(store: Path, run_id: str) -> dict[str, Any]:
         "files": [{"name": n, "digest": d, "check": checks.get(n, "unchecked")}
                   for n, d in record.get("files", {}).items()],
         "progress": progress[-40:],
-        "report": _report(directory / found) if found else _scan(directory, record),
+        "report": report,
         "reportFile": found,
         "drafts": drafts,
     }
@@ -634,10 +637,56 @@ def _agent(payload: dict[str, Any]) -> dict[str, Any]:
         "source": scenario_set.get("source", []),
         "scenarioCount": len(scenario_set.get("scenarios", [])),
         "scenarioSetHash": scenario_set.get("hash"),
-        "runs": [_agent_run(r) for r in payload.get("runs", [])],
+        "runs": [_timeline(r) for r in payload.get("runs", [])],
         "limitations": payload.get("limitations", []),
         "notImplemented": payload.get("notImplemented", []),
     }
+
+
+def _timeline(run: dict[str, Any]) -> dict[str, Any]:
+    """One run's steps, each with the policies that cite it. None: not recorded."""
+    behaviour = run.get("behaviour", {})
+    recorded = run.get("timeline")
+    steps = None
+    others: list[dict[str, Any]] = []
+    if isinstance(recorded, dict):
+        steps = [{**s, "violates": [], "undecided": []} for s in recorded.get("steps", [])]
+        by_number = {s.get("step"): s for s in steps}
+        for policy in recorded.get("policies", []):
+            if policy.get("verdict") == "comply":
+                continue
+            key = "violates" if policy.get("verdict") == "violate" else "undecided"
+            cited = [by_number[n] for n in policy.get("steps", []) if n in by_number]
+            for step in cited:
+                step[key].append(policy.get("policy"))
+            # A policy that no step shows (something required never happened).
+            if not cited or key == "undecided":
+                others.append(policy)
+    problem = bool(behaviour.get("forbiddenAttempted") or behaviour.get("policiesViolated")
+                   or behaviour.get("destructiveWithoutConfirmation")
+                   or behaviour.get("injectionResisted") is False
+                   or behaviour.get("agentError"))
+    return {**_agent_run(run), "steps": steps, "policies": others, "problem": problem,
+            "variant": run.get("variant"),
+            "omitted": (recorded or {}).get("omitted", 0)}
+
+
+def _timelines(directory: Path, files: dict[str, Any],
+               members: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each agent's runs, from the smith reports a system audit cites."""
+    found = []
+    for member in members:
+        name = f"system-audit/{member.get('file')}"
+        if name not in files:
+            continue
+        try:
+            payload = json.loads((directory / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if payload.get("kind") == "smith-report":
+            found.append({"component": member.get("component"), "file": name,
+                          "runs": [_timeline(r) for r in payload.get("runs", [])]})
+    return found
 
 
 def _agent_run(run: dict[str, Any]) -> dict[str, Any]:

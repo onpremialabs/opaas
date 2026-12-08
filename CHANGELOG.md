@@ -10,6 +10,12 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Added — what an agent did, step by step (D92)
+
+- A smith report keeps each run's tool calls in order, with no arguments or
+  outputs, and which policy each one violated. The dashboard shows it on the
+  agent's page and the system audit's.
+
 ### Added — connect an agent from the plan (D91)
 
 - `opaas audit connect` declares an agent's adapter and endpoint in the system
