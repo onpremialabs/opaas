@@ -50,6 +50,19 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D93 — A smoke profile, and a smoke run certifies no system
+
+**Status:** applied · **Revises:** D89 · **Affects:** [`ui/views.py`](../src/opaas/ui/views.py), [`system/report.py`](../src/opaas/system/report.py)
+
+The quick check still takes half an hour on a modest machine, which is long to find out that something is misconfigured.
+
+**What changed.** The plan offers a **smoke test**: every block on the built-in `opaas-smoke` items, one concurrency level, two requests. A system report with a model measured on that dataset is **not certifiable**, and says why, as the public registry already refused such a run.
+
+**What is lost.**
+- **Its figures mean nothing** about the model, and they are still printed.
+- **Agents run the same scenarios as in a quick check**, so a system with a slow agent is not much faster.
+- **A system audited with `--dataset opaas-smoke` by hand**, certifiable before, no longer is.
+
 ## D92 — What an agent did is kept, step by step
 
 **Status:** applied · **Affects:** [`smith/runner.py`](../src/opaas/smith/runner.py), [`ui/`](../src/opaas/ui)

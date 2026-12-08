@@ -130,6 +130,10 @@ def build_report(
         extractions.append((member, digest, extraction))
         facts[digest] = {k: document[k] for k in ("status", "referenceType", "certifiable")
                          if k in document}
+        # As the public registry reads it: any block scored on the smoke set.
+        if any(((suite.get("metrics") or {}).get("dataset") or {}).get("syntheticSmoke")
+               for suite in document.get("suites") or []):
+            facts[digest]["syntheticSmoke"] = True
         if extraction.kind == "inventory":
             inventory = document.get("inventory")
         if extraction.kind == "swarm-analysis":
@@ -259,6 +263,9 @@ def certifiability(
                     reasons.append(f"{report['file']} is a cloud baseline (D22).")
                 if report.get("status") == "partial":
                     reasons.append(f"{report['file']} is partial: a block failed.")
+                if report.get("syntheticSmoke"):
+                    reasons.append(f"{report['file']} was measured on the smoke dataset, which "
+                                   "checks the pipeline and not the model (D93).")
         elif component.kind == "agent":
             smith = [m for m in mine if m["kind"] == "smith-report"]
             if component.id in pending and component.fields.get("adapter") == "observed":
