@@ -845,3 +845,9 @@ def test_a_scan_run_shows_what_it_found_and_offers_no_certificate(client, tmp_pa
     page = client.get(f"/runs/{record['runId']}").text
     assert "Engines and models" in page and "Not observed" in page
     assert "Generate certificate" not in page
+
+
+def test_the_overview_does_not_call_the_audit_certificate_signed(client):
+    """The dashboard renders unsigned certificates (D81)."""
+    page = client.get("/").text
+    assert "signed certificate" not in page and "Self-attested" in page
