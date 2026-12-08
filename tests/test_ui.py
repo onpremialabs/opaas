@@ -762,6 +762,8 @@ def test_the_plan_says_what_cannot_be_measured_and_what_to_do(client, tmp_path):
     assert "scan again" in row["next"]
     assert "--limit 20" in plan["benchArgs"] and plan["repeats"] == 1
     assert _post(client, "/api/plan", {**body, "profile": "full"}).json()["benchArgs"] == ""
+    smoke = _post(client, "/api/plan", {**body, "profile": "smoke"}).json()
+    assert "--dataset opaas-smoke" in smoke["benchArgs"]
     assert _post(client, "/api/plan", {**body, "profile": "other"}).status_code == 404
 
 
@@ -896,3 +898,22 @@ def test_the_plan_counts_an_agent_the_manifest_already_reaches(tmp_path):
         {"id": "b", "kind": "agent", "name": "b", "adapter": "n8n",
          "endpoint": "http://127.0.0.1:9"}]}), encoding="utf-8")
     assert _connected(system) == {"a": "http at http://127.0.0.1:9"}
+
+
+def test_a_system_measured_on_the_smoke_dataset_is_not_certifiable(tmp_path):
+    """The pipeline ran; the model was not evaluated."""
+    register_backend(FakeBackend)
+    system = tmp_path / "system.json"
+    system.write_text(json.dumps({
+        "format": 1, "id": "s", "purpose": "Answers employees from documents.",
+        "components": [{"id": "llm", "kind": "model", "backend": "fake",
+                        "model": "fake/model-1b"}]}), encoding="utf-8")
+    out = tmp_path / "out"
+    result = runner.invoke(cli, ["audit", "run", str(system), "-o", str(out), "--skip",
+                                 "discover", "--bench-args",
+                                 "--suite capability --dataset opaas-smoke --max-tokens 8",
+                                 "--no-open"])
+    assert result.exit_code == 0, result.output
+    report = json.loads((out / "system-report.json").read_text(encoding="utf-8"))
+    reasons = report["certifiability"]["reasons"]
+    assert any("smoke dataset" in r for r in reasons)

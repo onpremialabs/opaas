@@ -10,6 +10,12 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Added — a smoke test profile (D93)
+
+- The plan offers a run of a few minutes that only checks that everything works.
+- *Upgrading:* a system whose model was measured on `opaas-smoke` is no longer
+  certifiable.
+
 ### Added — what an agent did, step by step (D92)
 
 - A smith report keeps each run's tool calls in order, with no arguments or

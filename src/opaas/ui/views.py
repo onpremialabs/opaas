@@ -27,6 +27,13 @@ ENGINE_KIND_TO_BACKEND = {"ollama": "ollama", "vllm": "vllm", "openai-compatible
 #: How thorough an audit started from the dashboard is (D89). `quick` is a first
 #: look: every block, on a sample. What it trims, the report declares.
 PROFILES = {
+    # Does the whole chain run here? Its figures say nothing about the model (D93).
+    "smoke": {"benchArgs": "--dataset opaas-smoke --concurrency 1 --prompt-words 32 "
+                           "--requests 2 --warmup 0 --idle-seconds 0 --max-tokens 32",
+              "repeats": 1,
+              "model": "Blocks A–E on the built-in test items: checks that it runs, "
+                       "says nothing about the model",
+              "agent": "Reference scenarios, 1 run each"},
     "quick": {"benchArgs": "--limit 20 --concurrency 1,4 --prompt-words 128", "repeats": 1,
               "model": "Blocks A–E, 20 items per task, concurrency 1 and 4, one prompt length",
               "agent": "Reference scenarios, 1 run each"},
@@ -301,12 +308,12 @@ def _rerouted() -> frozenset[str]:
 
 def _last_time(store: Path, model: str, bench_args: str) -> dict[str, Any] | None:
     """How long the last comparable run of this model took here. Measured, never guessed."""
-    limit = _option(bench_args.split(), "--limit")
+    asked = [_option(bench_args.split(), name) for name in ("--limit", "--dataset")]
     for record in list_runs(store):
         command = record.get("command") or []
         if (record.get("kind") != "bench" or record.get("status") != "completed"
                 or _option(command, "--model", "-m") != model
-                or _option(command, "--limit") != limit or "opaas-smoke" in command):
+                or [_option(command, name) for name in ("--limit", "--dataset")] != asked):
             continue
         try:
             start, end = (datetime.fromisoformat(str(record[k]).replace("Z", "+00:00"))
