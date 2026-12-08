@@ -94,6 +94,60 @@ const quoted = (word) => (/[\s"'$`]/.test(word) ? `"${word.replace(/"/g, '\\"')}
 
 const systemForm = document.getElementById("launch-system");
 let inventoryPath = null;
+let inventoryRun = null;
+
+// The plan on screen: the profile's options travel to `audit run` from it.
+let plan = null;
+let planAsked = 0;
+const profileArgs = () => (plan && plan.benchArgs
+  ? ["--bench-args", plan.benchArgs, "--repeats", String(plan.repeats)] : []);
+
+const STATES = {measured: "Yes", cannot: "No, it cannot", "not-chosen": "No, left out"};
+
+function drawPlan(form) {
+  const rows = form.querySelector("[data-plan-rows]");
+  rows.innerHTML = "";
+  for (const r of plan.rows) {
+    const tr = document.createElement("tr");
+    const cells = [`${r.name} (${r.kind})`, STATES[r.state],
+      r.next ? `${r.what}. ${r.next}` : r.what,
+      r.state !== "measured" || r.kind !== "model" ? "—"
+        : r.lastTime ? `${r.lastTime.minutes} min (run ${r.lastTime.runId})`
+          : "never run: no estimate"];
+    for (const text of cells) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    if (r.state !== "measured") tr.className = "dim";
+    rows.append(tr);
+  }
+  form.querySelector("[data-plan-summary]").textContent =
+    `${plan.measured} will be measured · ${plan.cannot} cannot be · ${plan.notChosen} left out by you.`
+    + (plan.measured ? "" : " Nothing to measure: tick a component, or serve one and scan again.");
+  // Nothing to measure from a drafted manifest is a mistake worth stopping here.
+  form.querySelector("[data-start]").disabled =
+    !plan.measured && form.querySelector('[name="draft"]').checked;
+}
+
+async function loadPlan(form) {
+  if (!inventoryRun) return;
+  const asked = ++planAsked;
+  const unticked = [...document.querySelectorAll("[data-pick-item]")]
+    .filter((t) => !t.checked && !t.disabled).map((t) => JSON.parse(t.dataset.pickItem));
+  const profile = form.querySelector('[name="profile"]:checked').value;
+  form.querySelector("[data-start]").disabled = true;
+  try {
+    const answer = await api("/api/plan", {run: inventoryRun, profile, unticked});
+    if (asked !== planAsked) return; // a later choice is on its way
+    plan = answer;
+    drawPlan(form);
+    form.dispatchEvent(new Event("preview"));
+  } catch (e) {
+    plan = null;
+    form.querySelector("[data-plan-summary]").textContent = e.message;
+  }
+}
 
 function systemCommands(form) {
   const f = new FormData(form);
@@ -107,7 +161,7 @@ function systemCommands(form) {
     if (value("purpose")) draft.push("--purpose", value("purpose"));
     commands.push(draft);
   }
-  const run = ["audit", "run", manifest];
+  const run = ["audit", "run", manifest, ...profileArgs()];
   const ticks = [...document.querySelectorAll("[data-pick-item]")];
   if (ticks.some((t) => !t.checked && !t.disabled)) run.push("--component", "…");
   commands.push(run);
@@ -128,7 +182,11 @@ if (systemForm) {
     if (event.target.name === "manifest") event.target.dataset.edited = "1";
     refresh();
   });
-  systemForm.addEventListener("refresh", refresh);
+  systemForm.addEventListener("preview", refresh);
+  systemForm.addEventListener("refresh", () => { refresh(); loadPlan(systemForm); });
+  systemForm.addEventListener("change", (event) => {
+    if (["profile", "draft"].includes(event.target.name)) loadPlan(systemForm);
+  });
   // What was ticked, as the manifest names it: models by model, agents by name.
   const chosenIds = async (manifest) => {
     const picks = [...document.querySelectorAll("[data-pick-item]:checked")]
@@ -140,7 +198,9 @@ if (systemForm) {
   };
   systemForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const selected = event.submitter && event.submitter.dataset.mode === "selected";
+    const selected = [...document.querySelectorAll("[data-pick-item]")]
+      .some((t) => !t.checked && !t.disabled);
+    if (!plan) return fail("The plan is not ready. Scan again.");
     error.classList.add("hidden");
     const manifest = new FormData(systemForm).get("manifest").trim();
     if (!manifest) return fail("Enter the path of the system manifest.");
@@ -163,7 +223,7 @@ if (systemForm) {
           throw new Error(said || "The manifest could not be drafted.");
         }
       }
-      const run = ["audit", "run", commands[commands.length - 1][2]];
+      const run = ["audit", "run", commands[commands.length - 1][2], ...profileArgs()];
       if (selected) {
         const ids = await chosenIds(run[2]);
         if (!ids.length) throw new Error("Tick at least one model or agent to audit.");
@@ -462,6 +522,8 @@ if (discoverBox) {
       }
     }
     inventoryPath = data.inventoryPath || null;
+    inventoryRun = data.runId || null;
+    plan = null;
     if (systemForm) {
       // The manifest belongs with the environment it describes, unless named already.
       const manifest = systemForm.querySelector('[name="manifest"]');
@@ -469,7 +531,6 @@ if (discoverBox) {
         const folder = folderInput.value.trim().replace(/[\\/]+$/, "");
         manifest.value = folder + (folder.includes("\\") ? "\\" : "/") + "system.json";
       }
-      systemForm.querySelector('[data-mode="selected"]').classList.toggle("hidden", !project);
       systemForm.classList.remove("hidden");
       systemForm.dispatchEvent(new Event("refresh"));
     }

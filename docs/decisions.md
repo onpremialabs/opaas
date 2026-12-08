@@ -50,6 +50,35 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D89 — The dashboard shows the plan before it launches, with a quick profile
+
+**Status:** applied · **Revises:** the action card of D84 and D87 · **Affects:** [`ui/views.py`](../src/opaas/ui/views.py), [`ui/static/app.js`](../src/opaas/ui/static/app.js), [`ui/templates/new.html`](../src/opaas/ui/templates/new.html), [`bench/suites/safety.py`](../src/opaas/bench/suites/safety.py)
+
+*Audit* launched a full run from one button. What would not be measured showed only afterwards, and nothing said that a model takes hours.
+
+**What changed.** Before anything starts, the page lists every component: measured or not, what or why not, what to do about it, and how long the last comparable run took on this machine. A **quick check** (the default) runs every block on a sample (`--limit 20 --concurrency 1,4 --prompt-words 128`, one agent repeat); **full audit** is what ran before. Both are plain `audit run` options, shown in the command. Block D now declares the trimming, as block B did.
+
+**How it follows Nielsen's heuristics.**
+
+| Heuristic | In the page |
+|---|---|
+| Visibility of system status | A count of measured, impossible and left out, updated with every choice |
+| Match with the real world | "Quick check", "Full audit", "Will it be measured?" |
+| User control and freedom | Choices change the plan before it starts; the job can be cancelled |
+| Consistency and standards | The same radio cards, tables and buttons as the rest |
+| Error prevention | The short run is the default; *Start* is disabled when nothing can be measured |
+| Recognition over recall | Every component and its reason are on screen |
+| Flexibility and efficiency | The exact command, under *Advanced* |
+| Aesthetic and minimalist design | One button instead of two; the manifest folded away |
+| Recovery from errors | Each thing left out says what to do |
+| Help and documentation | A link to the documentation beside *Start* |
+
+**What is lost.**
+- **A default that measures less.** A quick check's intervals are wide, and its report and certificate say it was trimmed; nothing stops someone from citing it.
+- **No duration estimate on a first run.** Only measured times are shown.
+
+---
+
 ## D88 — The dashboard is laid out as the audit pipeline, in a light or a dark theme
 
 **Status:** applied · **Revises:** the screens of `docs/dashboard.md` §7 · **Affects:** [`ui/templates/`](../src/opaas/ui/templates), [`ui/static/opaas.css`](../src/opaas/ui/static/opaas.css), [`ui/static/theme.js`](../src/opaas/ui/static/theme.js), [`ui/static/app.js`](../src/opaas/ui/static/app.js), [`ui/app.py`](../src/opaas/ui/app.py), [`ui/views.py`](../src/opaas/ui/views.py), [`cli/docs.py`](../src/opaas/cli/docs.py)

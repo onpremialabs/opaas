@@ -183,6 +183,18 @@ def create_app(store: Path, *, token: str | None = None, hosts: set[str] | None 
         return page(request, "new.html", manifest=str(Path.cwd() / "system.json"),
                     cwd=str(Path.cwd()))
 
+    async def plan_api(request: Request) -> Response:
+        try:
+            body = await request.json()
+            plan = views.audit_plan(store, str(body["run"]), str(body["profile"]),
+                                    list(body.get("unticked") or []))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            plan = None
+        if plan is None:
+            return JSONResponse({"error": "That scan cannot be planned. Scan again."},
+                                status_code=404)
+        return JSONResponse(plan)
+
     async def manifest_api(request: Request) -> Response:
         path = (request.query_params.get("path") or "").strip()
         components = views.manifest_components(Path(path)) if path else None
@@ -276,6 +288,7 @@ def create_app(store: Path, *, token: str | None = None, hosts: set[str] | None 
         Route("/api/discover/{run_id}", discover_run),
         Route("/api/folders", folder_list),
         Route("/api/manifest", manifest_api),
+        Route("/api/plan", plan_api, methods=["POST"]),
         Route("/api/folders/pick", folder_pick, methods=["POST"]),
         Route("/batch", batch_page),
         Route("/jobs/{job_id}", job_page),

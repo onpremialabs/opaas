@@ -52,20 +52,47 @@
 </section>
 
 <form class="card action-card hidden" id="launch-system" data-kind="system">
-  <h2>Audit the system <span class="dim">· every model and agent found above, as one subject</span></h2>
-  <p class="dim">OPAAS writes the system's manifest, <span class="mono">system.json</span>, in the environment's folder from this scan (or updates it), then runs what it calls for: blocks A–E for every model, the scenarios for every agent, and the system report with its audit certificate.</p>
+  <h2>Review the plan</h2>
+  <p class="dim">Nothing has been measured yet. This is what an audit would do, and what it would leave out.</p>
+
+  <fieldset class="profiles">
+    <legend>How thorough?</legend>
+    <label class="scope-opt">
+      <input type="radio" name="profile" value="quick" checked>
+      <span class="body"><b>Quick check</b><span>A first look on a sample. Wider intervals; the report says it was trimmed.</span></span>
+    </label>
+    <label class="scope-opt">
+      <input type="radio" name="profile" value="full">
+      <span class="body"><b>Full audit</b><span>Every item of the default datasets. It can take hours per model.</span></span>
+    </label>
+  </fieldset>
+
+  <p class="plan-summary" data-plan-summary role="status">Working out the plan…</p>
+  <div class="scroll-x" tabindex="0" role="region" aria-label="Audit plan">
+    <table class="list compact">
+      <thead><tr><th>Component</th><th>Will it be measured?</th><th>What, or why not</th><th>Last time here</th></tr></thead>
+      <tbody data-plan-rows></tbody>
+    </table>
+  </div>
+
   <div class="fields">
-    <label class="wide">Manifest file <input name="manifest" value="{{ manifest }}"></label>
-    <label class="wide">Intended use <input name="purpose" placeholder="Answers employees' questions from internal documents"></label>
+    <label class="wide">Intended use <input name="purpose" placeholder="Answers employees' questions from internal documents" aria-describedby="purpose-help"></label>
   </div>
-  <label class="inline"><input type="checkbox" name="draft" checked> Write the manifest from this scan, or add to it what is new (nothing in it is removed or changed)</label>
-  <p class="fine">Without an intended use the system is audited but not certifiable: its AI Act risk classification follows from it, and only a person can state it.</p>
-  <div class="preview"><span class="dim">This will run</span><div class="cmd"><code class="mono multi" data-preview></code></div></div>
-  <p class="error hidden" data-error></p>
+  <p class="fine" id="purpose-help">Optional. Without it the system is audited but not certifiable: only a person can state what it is for.</p>
+
+  <details>
+    <summary>Advanced: manifest file and exact command</summary>
+    <div class="fields">
+      <label class="wide">Manifest file <input name="manifest" value="{{ manifest }}"></label>
+    </div>
+    <label class="inline"><input type="checkbox" name="draft" checked> Write the manifest from this scan, or add to it what is new (nothing in it is removed or changed)</label>
+    <div class="preview"><span class="dim">This will run</span><div class="cmd"><code class="mono multi" data-preview></code></div></div>
+  </details>
+
+  <p class="error hidden" data-error role="alert"></p>
   <div class="actions">
-    <button class="btn primary" type="submit" data-mode="all">Audit the whole system</button>
-    <button class="btn hidden" type="submit" data-mode="selected">Audit only what is ticked</button>
+    <button class="btn primary" type="submit" data-start>Start audit</button>
+    <span class="fine">You can cancel it while it runs. <a href="{{ docs }}" rel="noreferrer">Help ↗</a></span>
   </div>
-  <p class="fine">Either way the report lists every component: what was not ticked reads <i>not measured, not chosen for this audit</i>.</p>
 </form>
 {% endblock %}

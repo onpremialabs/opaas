@@ -10,6 +10,14 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Changed — the dashboard shows the plan before it launches (D89)
+
+- *Audit* lists what will and will not be measured, why, and what to do,
+  before one *Start audit* button. A **quick check** is the default; choose
+  **full audit** for what ran before.
+- Block D declares a `--limit` trimming, as block B already did.
+- The *Copy* button of a running job is no longer stretched.
+
 ### Fixed — a system audit waits its turn at the engine
 
 - `opaas audit run` launched from the dashboard ran alongside other jobs,

@@ -741,10 +741,28 @@ def test_the_manifest_api_gives_ids_and_names_only(client, tmp_path):
     assert client.get("/api/manifest", params={"path": str(tmp_path / "x")}).status_code == 404
 
 
-def test_new_audit_offers_the_whole_system_or_only_what_is_ticked(client):
+def test_new_audit_shows_a_plan_and_one_way_to_start(client):
     page = client.get("/new").text
-    assert 'data-mode="all"' in page and 'data-mode="selected"' in page
-    assert "not chosen for this audit" in page
+    assert "Review the plan" in page and 'value="quick" checked' in page
+    assert page.count('type="submit"') == 1 and "data-plan-rows" in page
+
+
+def test_the_plan_says_what_cannot_be_measured_and_what_to_do(client, tmp_path):
+    root = tmp_path / "bot"
+    root.mkdir()
+    (root / "langgraph.json").write_text(json.dumps({"graphs": {"agent": "./a.py:g"}}))
+    result = runner.invoke(cli, ["discover", "scan", "--project", str(root),
+                                 "-o", str(tmp_path / "inventory.json")])
+    assert result.exit_code == 0, result.output
+    (record,) = list_runs()
+    body = {"run": record["runId"], "profile": "quick", "unticked": []}
+    plan = _post(client, "/api/plan", body).json()
+    (row,) = plan["rows"]
+    assert (row["state"], plan["measured"], plan["cannot"]) == ("cannot", 0, 1)
+    assert "scan again" in row["next"]
+    assert "--limit 20" in plan["benchArgs"] and plan["repeats"] == 1
+    assert _post(client, "/api/plan", {**body, "profile": "full"}).json()["benchArgs"] == ""
+    assert _post(client, "/api/plan", {**body, "profile": "other"}).status_code == 404
 
 
 # --- The redesign (D88): theme, pipeline stepper, tabs, docs -----------------
