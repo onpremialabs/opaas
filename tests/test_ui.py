@@ -14,7 +14,7 @@ from opaas.cli.sprite import MASCOT
 from opaas.core.store import list_runs, runs_dir
 from opaas.ui.app import COOKIE, create_app
 from opaas.ui.jobs import JobError, JobManager, check_command, endpoint_of
-from opaas.ui.views import _compliance, _connected, _cut
+from opaas.ui.views import _compliance, _connected, _cut, _system
 
 from .conftest import FakeBackend
 
@@ -917,3 +917,9 @@ def test_a_system_measured_on_the_smoke_dataset_is_not_certifiable(tmp_path):
     report = json.loads((out / "system-report.json").read_text(encoding="utf-8"))
     reasons = report["certifiability"]["reasons"]
     assert any("smoke dataset" in r for r in reasons)
+
+
+def test_the_card_names_a_gap_in_words_not_by_its_key():
+    page = _system({"card": {"Q5": {"dimension": "evidenceIntegrity", "gaps": [
+        {"component": "a", "aspect": "evidenceIntegrity", "reason": "skipped"}]}}})
+    assert page["card"][0]["gaps"][0]["aspect"] == "Evidence integrity"

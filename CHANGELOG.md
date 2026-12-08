@@ -10,6 +10,14 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Fixed — three things read on the screen
+
+- A system audit with no scenarios of its own said templates "arrive in phase
+  S4"; they exist, and it now says how to write them.
+- The Auditability Card showed gaps under internal names such as
+  `evidenceIntegrity`.
+- A running job's title was drawn in a box: it shared the Copy button's class.
+
 ### Added — a smoke test profile (D93)
 
 - The plan offers a run of a few minutes that only checks that everything works.

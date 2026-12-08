@@ -7,7 +7,7 @@
   {{ stepper('audit') }}
   <section class="job-hero">
     <div class="in">
-      <div class="copy">
+      <div class="job-title">
         <p class="where-line"><a href="/">Overview</a> / job <span class="mono">{{ job.id }}</span> · <span data-where>{% if job.endpoint %}queue <span class="mono">{{ job.endpoint }}</span>{% else %}runs alongside other jobs{% endif %}</span></p>
         <h1>{{ 'Audit' if job.args[:1] == ['audit'] else 'Job' }} <span data-status>{{ state(job.status) }}</span></h1>
         {{ command(job.command) }}
