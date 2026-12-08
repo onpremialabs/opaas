@@ -96,6 +96,16 @@ An agent a project only declares reads *not measured*, and the way out was to ed
 
 ---
 
+## D90 — The theme changes the whole dashboard, not only its pages
+
+**Status:** applied · **Revises:** D88 · **Affects:** [`ui/static/opaas.css`](../src/opaas/ui/static/opaas.css)
+
+D88 kept the header, the hero and the panels dark in both themes, as a frame. Choosing light mode then changed only part of each screen, which read as a switch that half works.
+
+**What changed.** The frame has a light and a dark set of colours and follows the theme. Terminals and commands stay dark in both: they show what a terminal shows.
+
+**What is lost.** The dark frame that set the dashboard's look in light mode, and one more set of colours to check for contrast.
+
 ## D88 — The dashboard is laid out as the audit pipeline, in a light or a dark theme
 
 **Status:** applied · **Revises:** the screens of `docs/dashboard.md` §7 · **Affects:** [`ui/templates/`](../src/opaas/ui/templates), [`ui/static/opaas.css`](../src/opaas/ui/static/opaas.css), [`ui/static/theme.js`](../src/opaas/ui/static/theme.js), [`ui/static/app.js`](../src/opaas/ui/static/app.js), [`ui/app.py`](../src/opaas/ui/app.py), [`ui/views.py`](../src/opaas/ui/views.py), [`cli/docs.py`](../src/opaas/cli/docs.py)
@@ -118,7 +128,7 @@ The dashboard's pages had grown one at a time. The overview was a list. The audi
 - **Audit** sets the scope beside a dark panel where the sentinel keeps watch during the scan. The findings follow: counts first, then a tick per agent and model, each with a chip for its kind, the stack, and the cloud models folded away. The action card comes last.
 - **A job** opens on a dark hero with its command, cancel and the meerkats, then its steps and its live log side by side.
 - **Runs** gains a tab per kind with its count (systems, models, agents, scans, certificates, comparisons). The filters, the comparison bar and the table sit in cards.
-- **Light or dark, the person's choice.** A switch in the header sets the theme, kept in this browser. Until one is chosen, the system's preference holds. `theme.js` is loaded in `<head>`, not deferred, so a dark page never flashes light. The header, the hero, the panels and the terminals are dark in both themes: they are the dashboard's frame.
+- **Light or dark, the person's choice.** A switch in the header sets the theme, kept in this browser. Until one is chosen, the system's preference holds. `theme.js` is loaded in `<head>`, not deferred, so a dark page never flashes light. The header, the hero, the panels and the terminals are dark in both themes: they are the dashboard's frame (revised by D90: only the terminals are).
 - **Nothing is loaded from elsewhere.** The CSP still allows only the dashboard's own files and no inline styles. IBM Plex is used where it is installed, and the system's face everywhere else.
 - **Also fixed:** the folder picker's path join and comparison dropped Windows backslashes (a regular expression that lost them when written), so a trailing `\` defeated the "same folder" check.
 

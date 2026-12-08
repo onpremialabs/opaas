@@ -20,6 +20,11 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 - The previous fix read a field the scan does not write, so the system's id was
   still `system`.
 
+### Fixed — light and dark mode change the whole dashboard (D90)
+
+- The header, the hero and the panels stayed dark in light mode. They follow the
+  theme now; only the terminals are dark in both.
+
 ### Fixed — the system's certificate and title
 
 - The run page of a system audit said there was no certificate although the

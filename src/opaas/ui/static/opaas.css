@@ -4,8 +4,8 @@
    is installed and the system's own face everywhere else.
 
    Two themes (D88): the person picks one in the header (`theme.js` keeps it);
-   until then the system's preference holds. The header, the hero and the
-   terminals stay dark in both: they are the dashboard's frame, not its pages. */
+   until then the system's preference holds. Everything follows it but the
+   terminals, which stay dark in both: they show what a terminal shows (D90). */
 :root {
   color-scheme: light;
   --paper: #f7f6f2; --paper-2: #efede7; --surface: #ffffff; --line: #e2dfd7; --field: #d5d1c7;
@@ -15,9 +15,9 @@
   --data: #2e5a7a; --band: #c9dbe8; --track: #eceae3; --tick: #d5d1c7;
   --ok: #2f6b3a; --ok-bg: #e3ede7; --warn: #6b4600; --warn-bg: #f6ecd6;
   --fail: #8e1f28; --fail-bg: #f7e1e1; --run: #24506f; --run-bg: #e1eaf2;
-  /* The frame: the same in both themes. */
-  --frame: #101a16; --frame-2: #16241f; --frame-line: #2b3b34; --frame-ink: #edebe4;
-  --frame-ink-2: #c9d2cc; --frame-ink-3: #a9b5ae;
+  /* The frame: header, hero and panels. */
+  --frame: #efede7; --frame-2: #ffffff; --frame-line: #d5d1c7; --frame-ink: #1b211f;
+  --frame-ink-2: #3d4742; --frame-ink-3: #545d58; --frame-hover: #e2dfd7; --accent: #7d5000;
   --term: #0a100e; --term-ink: #e7e4dd;
   --sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
@@ -30,6 +30,8 @@
   --data: #8fb8d6; --band: #2a4357; --track: #232b28; --tick: #343b37;
   --ok: #7cc48a; --ok-bg: #1c2d22; --warn: #e8b866; --warn-bg: #3a2e14;
   --fail: #f08a93; --fail-bg: #3a1c1f; --run: #9cc3e0; --run-bg: #1c2a35;
+  --frame: #101a16; --frame-2: #16241f; --frame-line: #2b3b34; --frame-ink: #edebe4;
+  --frame-ink-2: #c9d2cc; --frame-ink-3: #a9b5ae; --frame-hover: #22312b; --accent: #e0a458;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -40,6 +42,8 @@
     --data: #8fb8d6; --band: #2a4357; --track: #232b28; --tick: #343b37;
     --ok: #7cc48a; --ok-bg: #1c2d22; --warn: #e8b866; --warn-bg: #3a2e14;
     --fail: #f08a93; --fail-bg: #3a1c1f; --run: #9cc3e0; --run-bg: #1c2a35;
+    --frame: #101a16; --frame-2: #16241f; --frame-line: #2b3b34; --frame-ink: #edebe4;
+    --frame-ink-2: #c9d2cc; --frame-ink-3: #a9b5ae; --frame-hover: #22312b; --accent: #e0a458;
   }
 }
 * { box-sizing: border-box; }
@@ -58,15 +62,15 @@ small { color: var(--ink-3); }
 /* --- The frame: header, footer ------------------------------------------- */
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 32px; background: var(--frame); border-bottom: 1px solid var(--frame-line); }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--frame-ink); text-decoration: none; font-weight: 700; font-size: 17px; letter-spacing: 0.02em; }
-.brand:hover { color: #ffffff; }
+.brand:hover { color: var(--frame-ink); }
 .mark { width: 33px; height: 21px; image-rendering: pixelated; }
 .top nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
 .top nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 8px; color: var(--frame-ink-2); text-decoration: none; font-size: 14px; }
-.top nav a:hover { background: #22312b; color: #ffffff; }
+.top nav a:hover { background: var(--frame-hover); color: var(--frame-ink); }
 .top nav a.on { background: var(--frame-ink); color: var(--frame); font-weight: 600; }
 .where { font-size: 12px; color: var(--frame-ink-3); }
-.theme-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid #3c4a44; background: transparent; color: var(--frame-ink); font: 500 13px var(--sans); cursor: pointer; }
-.theme-btn:hover { background: #22312b; }
+.theme-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--frame-line); background: transparent; color: var(--frame-ink); font: 500 13px var(--sans); cursor: pointer; }
+.theme-btn:hover { background: var(--frame-hover); }
 .theme-btn svg { width: 16px; height: 16px; }
 .page { max-width: 1180px; margin: 0 auto; padding: 36px 32px 64px; }
 .page.flush { max-width: none; padding: 0; }
@@ -237,8 +241,8 @@ input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px
 .btn.primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); color: var(--on-brand); }
 .btn.signal { background: var(--signal); border-color: var(--signal); color: var(--on-signal); }
 .btn.signal:hover { background: #ebb673; color: var(--on-signal); }
-.btn.ghost { background: transparent; border-color: #3c4a44; color: var(--frame-ink); }
-.btn.ghost:hover { background: #22312b; color: #ffffff; }
+.btn.ghost { background: transparent; border-color: var(--frame-line); color: var(--frame-ink); }
+.btn.ghost:hover { background: var(--frame-hover); color: var(--frame-ink); }
 .btn[disabled] { opacity: .55; cursor: default; }
 .btn svg { width: 16px; height: 16px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; }
@@ -248,21 +252,21 @@ input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px
 .hero-in { max-width: 1180px; margin: 0 auto; }
 .hero-top { display: flex; flex-wrap: wrap; gap: 48px; align-items: center; }
 .hero-copy { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
-.eyebrow { font: 500 13px var(--mono); color: var(--signal); letter-spacing: 0.08em; text-transform: uppercase; }
+.eyebrow { font: 500 13px var(--mono); color: var(--accent); letter-spacing: 0.08em; text-transform: uppercase; }
 .hero h1 { font-size: 56px; line-height: 1.05; letter-spacing: -0.02em; margin: 0; color: var(--frame-ink); }
 .hero .lead { margin: 0; font-size: 19px; line-height: 1.55; color: var(--frame-ink-2); max-width: 640px; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
 .hero-side { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 .burrow { display: flex; align-items: flex-end; justify-content: center; border-radius: 14px; background: var(--frame-2); border: 1px solid var(--frame-line); overflow: hidden; }
 .burrow canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
-.term { border-radius: 12px; background: var(--term); border: 1px solid #22312b; padding: 14px 16px; font: 13px/1.8 var(--mono); color: var(--frame-ink-2); overflow-x: auto; white-space: nowrap; }
+.term { border-radius: 12px; background: var(--term); border: 1px solid #22312b; padding: 14px 16px; font: 13px/1.8 var(--mono); color: var(--term-ink); overflow-x: auto; white-space: nowrap; }
 .term .prompt { color: var(--signal); }
 .term .note { font-size: 12px; color: #8fa39a; white-space: normal; }
 
 .pipeline-title { margin: 52px 0 16px; font-size: 13px; font-weight: 600; color: var(--frame-ink-3); letter-spacing: 0.08em; text-transform: uppercase; }
 .pipeline { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .pipeline li { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 12px; background: var(--frame-2); border: 1px solid var(--frame-line); }
-.pipeline .n { font: 12px var(--mono); color: var(--signal); }
+.pipeline .n { font: 12px var(--mono); color: var(--accent); }
 .pipeline b { font-size: 16px; }
 .pipeline span:last-child { font-size: 13px; line-height: 1.45; color: var(--frame-ink-3); }
 @media (max-width: 900px) { .pipeline { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hero h1 { font-size: 40px; } }
@@ -331,7 +335,7 @@ a.doc-card span { font-size: 14px; color: var(--ink-2); }
 .job-hero .where-line { font: 13px var(--mono); color: var(--frame-ink-3); }
 .job-hero .cmd { margin: 0; }
 .job-hero .mob { flex: 1 1 340px; min-width: 0; max-width: 460px; margin: 0; border-radius: 12px; }
-.job-hero .ready a { color: var(--signal); }
+.job-hero .ready a { color: var(--accent); }
 
 .tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 0 0 18px; }
 .tabs a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; font-size: 14px; color: var(--ink-2); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
@@ -339,7 +343,7 @@ a.doc-card span { font-size: 14px; color: var(--ink-2); }
 .tabs a .count { font: 500 11px var(--mono); padding: 1px 7px; border-radius: 999px; background: var(--paper-2); color: var(--ink-2); }
 .compare-bar { padding: 12px 16px; border-radius: 12px; background: var(--frame); color: var(--frame-ink); }
 .compare-bar .dim { color: var(--frame-ink-2); }
-.compare-bar .error { color: #f08a93; }
+.compare-bar .error { color: var(--fail); }
 .table-card { padding: 0; overflow-x: auto; }
 .table-card .list th, .table-card .list td { padding-left: 14px; padding-right: 14px; }
 .btn.small { min-height: 30px; padding: 0 10px; font-size: 12px; }
