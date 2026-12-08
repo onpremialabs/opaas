@@ -19,6 +19,8 @@ keys/
 site/
 *.pem
 *.key
+# A manifest drafted from the dashboard or `audit draft` describes this machine
+/system.json
 
 # OS / editor
 .DS_Store
