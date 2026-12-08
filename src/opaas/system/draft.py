@@ -30,8 +30,10 @@ decide comes back as notes, never as guesses in the manifest.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from opaas.core.hashing import slugify
+from opaas.smith.rerouted import parse_listen
 from opaas.system.manifest import FORMAT, REROUTED_ADAPTERS, REROUTED_REQUIRES
 
 #: The purpose until the operator writes it. The system report refuses to call a
@@ -221,9 +223,13 @@ def update_manifest(existing: dict[str, Any],
     components = [dict(c) for c in existing.get("components") or [] if isinstance(c, dict)]
     known = {_identity(c) for c in components}
     taken = {str(c.get("id")) for c in components}
+    named = {c.get("name") for c in components if c.get("kind") == "agent" and c.get("name")}
     notes: list[str] = []
     for component in drafted.get("components") or []:
-        if _identity(component) in known:
+        # A connected agent is known by its endpoint now, and the scan still shows
+        # it by name: without this the draft would add it a second time (D91).
+        if _identity(component) in known or (component.get("kind") == "agent"
+                                             and component.get("name") in named):
             continue
         component = dict(component)
         stem, number = str(component["id"]), 2
@@ -234,7 +240,9 @@ def update_manifest(existing: dict[str, Any],
         notes.append(f"Added {component['kind']} {component['id']}: newly observed.")
     observed = {_identity(c) for c in drafted.get("components") or []}
     for component in components:
-        if _identity(component) not in observed:
+        if _identity(component) not in observed and not (
+                component.get("kind") == "agent" and component.get("name") in
+                {c.get("name") for c in drafted.get("components") or []}):
             notes.append(f"Kept {component.get('kind')} {component.get('id')}: declared and not "
                          "observed now; the audit will say so.")
     unwritten = (None, "", PURPOSE_PLACEHOLDER)
@@ -244,6 +252,51 @@ def update_manifest(existing: dict[str, Any],
     if not any(n.startswith("Added ") for n in notes):
         notes.insert(0, "Nothing new observed: the manifest's components are unchanged.")
     return manifest, notes
+
+
+#: Adapters that reach an agent over its endpoint: what `connect` can declare.
+CONNECTABLE: tuple[str, ...] = ("http", "mcp", *sorted(REROUTED_ADAPTERS))
+
+
+def connect_agent(document: dict[str, Any], agent: str, *, adapter: str, endpoint: str,
+                  tools_listen: str | None = None, assistant: str | None = None,
+                  model: str | None = None) -> dict[str, Any]:
+    """The manifest with one agent declared reachable: its adapter and endpoint (D91).
+
+    `agent` is a component's id or name. Nothing else changes, and nothing is
+    called: whether the agent answers is for the audit to find out.
+    """
+    if adapter not in CONNECTABLE:
+        raise ValueError(f"--adapter must be one of {', '.join(CONNECTABLE)}.")
+    parsed = urlsplit(endpoint)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("The endpoint must be a full http:// or https:// address.")
+    # A manifest is kept, shared and quoted in reports: no key goes into it.
+    if parsed.username or parsed.password or parsed.query:
+        raise ValueError("The endpoint carries credentials or a query string. Put the key in "
+                         "OPAAS_AGENT_TOKEN instead.")
+    wanted = {"tools_listen": tools_listen, "assistant": assistant, "model": model}
+    if adapter in REROUTED_ADAPTERS:
+        if not tools_listen:
+            raise ValueError(f"A {adapter} agent needs --tools-listen host:port, where its "
+                             "tools already point (D68).")
+        parse_listen(tools_listen)
+        field, meaning = REROUTED_REQUIRES.get(adapter, (None, ""))
+        if field and not wanted[field]:
+            raise ValueError(f"A {adapter} agent needs --{field}: {meaning}.")
+    components = [dict(c) for c in document.get("components") or []]
+    agents = [c for c in components if c.get("kind") == "agent"]
+    found = ([c for c in agents if c.get("id") == agent]
+             or [c for c in agents if c.get("name") == agent])
+    if len(found) != 1:
+        listed = ", ".join(str(c.get("id")) for c in agents) or "none"
+        raise ValueError(f"No single agent is '{agent}'. The manifest's agents: {listed}.")
+    component = found[0]
+    for key in ("tools_listen", "assistant", "model", "backend", "base_url"):
+        component.pop(key, None)
+    component.update({"adapter": adapter, "endpoint": endpoint})
+    component.update({k: v for k, v in wanted.items() if v})
+    return {**document, "components": components}
 
 
 def _identity(component: dict[str, Any]) -> tuple[str, str]:

@@ -187,7 +187,8 @@ def create_app(store: Path, *, token: str | None = None, hosts: set[str] | None 
         try:
             body = await request.json()
             plan = views.audit_plan(store, str(body["run"]), str(body["profile"]),
-                                    list(body.get("unticked") or []))
+                                    list(body.get("unticked") or []),
+                                    str(body.get("manifest") or ""))
         except (ValueError, KeyError, TypeError, AttributeError):
             plan = None
         if plan is None:

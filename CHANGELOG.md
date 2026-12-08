@@ -10,6 +10,16 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Added — connect an agent from the plan (D91)
+
+- `opaas audit connect` declares an agent's adapter and endpoint in the system
+  manifest. The dashboard's plan offers it on an agent it cannot drive.
+
+### Fixed — a draft was not named after its project
+
+- The previous fix read a field the scan does not write, so the system's id was
+  still `system`.
+
 ### Fixed — light and dark mode change the whole dashboard (D90)
 
 - The header, the hero and the panels stayed dark in light mode. They follow the

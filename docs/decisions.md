@@ -50,6 +50,23 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D91 — An agent can be connected from the plan
+
+**Status:** applied · **Revises:** D87, D89 · **Affects:** [`system/draft.py`](../src/opaas/system/draft.py), [`cli/audit.py`](../src/opaas/cli/audit.py), [`ui/jobs.py`](../src/opaas/ui/jobs.py), [`ui/`](../src/opaas/ui)
+
+An agent a project only declares reads *not measured*, and the way out was to edit `system.json` by hand. An agentic audit started from the dashboard therefore measured the model and nothing else.
+
+**What changed.**
+- `opaas audit connect <manifest> --agent … --adapter … --endpoint …` declares how to reach one agent. It changes that component and nothing else, and calls nothing.
+- An endpoint with credentials or a query string is refused: keys stay in `OPAAS_AGENT_TOKEN`.
+- The plan offers *Connect…* on an agent it cannot drive, and launches that command. For an agent whose tools must be rerouted (D68), it asks the person to confirm it before, as `smith run` does.
+- `audit draft --update` knows a connected agent by its name, and does not draft it a second time.
+
+**What is lost.**
+- **A connection is a declaration.** Nothing checks it until the audit calls the agent, and nothing can check that a rerouted agent's tools really point at the mock server.
+- **An agent that speaks none of these protocols** still cannot be driven; it needs a wrapper that speaks OPAAS's HTTP protocol.
+- **Two agents of one name** in a manifest can only be connected by id, in a terminal.
+
 ## D89 — The dashboard shows the plan before it launches, with a quick profile
 
 **Status:** applied · **Revises:** the action card of D84 and D87 · **Affects:** [`ui/views.py`](../src/opaas/ui/views.py), [`ui/static/app.js`](../src/opaas/ui/static/app.js), [`ui/templates/new.html`](../src/opaas/ui/templates/new.html), [`bench/suites/safety.py`](../src/opaas/bench/suites/safety.py)

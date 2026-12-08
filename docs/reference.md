@@ -75,6 +75,7 @@ The ones you will reach for. Full list with `opaas run --help`.
 | `opaas evidence sign` / `verify` | Sign and verify any evidence document |
 | `opaas audit run` … `--component ID` | Audit only the components named; the rest are listed, not measured |
 | `opaas audit draft` | Draft a system manifest: models, agents, tools and flows the host and records show (`--project DIR`: only one environment's; `--update`: add to an existing manifest, keep what is in it) |
+| `opaas audit connect` | Declare how to reach one agent of a manifest (`--adapter`, `--endpoint`; `--tools-listen` for rerouted agents), so the audit drives it |
 | `opaas audit template` | Scenario templates for the manifest's tools; you write the answers |
 | `opaas audit run` | Audit a system from its manifest; write the system report and open its audit certificate |
 | `opaas audit validate` / `extract` | Check a system manifest; read any document into measurements |

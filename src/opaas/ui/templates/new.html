@@ -75,6 +75,36 @@
     </table>
   </div>
 
+  <fieldset class="connect hidden" data-connect>
+    <legend>Connect <b data-connect-name></b></legend>
+    <p class="fine">Say how OPAAS reaches this agent. It is written to the manifest file; the agent is not called until you start the audit. It runs against mock tools.</p>
+    <div class="fields">
+      <label>Type
+        <select data-connect-adapter>
+          <option value="http">HTTP (OPAAS protocol)</option>
+          <option value="mcp">MCP server</option>
+          <option value="a2a">A2A</option>
+          <option value="langgraph">LangGraph</option>
+          <option value="langserve">LangServe</option>
+          <option value="open-webui">Open WebUI</option>
+          <option value="dify">Dify</option>
+          <option value="flowise">Flowise</option>
+          <option value="n8n">n8n</option>
+        </select></label>
+      <label>Address <input data-connect-endpoint placeholder="http://127.0.0.1:9000/agent"></label>
+      <label data-connect-for="rerouted">Where its tools point (host:port) <input data-connect-tools placeholder="127.0.0.1:8765"></label>
+      <label data-connect-for="flowise langgraph">Assistant or chatflow id <input data-connect-assistant></label>
+      <label data-connect-for="open-webui">Model or agent id <input data-connect-model></label>
+    </div>
+    <label class="inline" data-connect-for="rerouted"><input type="checkbox" data-connect-confirm> Its tools already point at OPAAS's mock MCP server, not at real ones</label>
+    <p class="fine" data-connect-for="dify">Dify needs the app's API key in <code>OPAAS_AGENT_TOKEN</code> before <code>opaas ui</code> starts.</p>
+    <p class="error hidden" data-connect-error role="alert"></p>
+    <div class="actions">
+      <button type="button" class="btn primary" data-connect-save>Save connection</button>
+      <button type="button" class="btn" data-connect-cancel>Cancel</button>
+    </div>
+  </fieldset>
+
   <div class="fields">
     <label class="wide">Intended use <input name="purpose" placeholder="Answers employees' questions from internal documents" aria-describedby="purpose-help"></label>
   </div>

@@ -211,7 +211,8 @@ def discover_picker(store: Path, run_id: str) -> dict[str, Any] | None:
 
 
 def audit_plan(store: Path, run_id: str, profile: str,
-               unticked: list[dict[str, str]]) -> dict[str, Any] | None:
+               unticked: list[dict[str, str]],
+               manifest: str = "") -> dict[str, Any] | None:
     """What an audit of this scan would measure, and what it would not, before it starts.
 
     None for an unknown scan or profile. Nothing here measures: it is the scan
@@ -223,12 +224,18 @@ def audit_plan(store: Path, run_id: str, profile: str,
     chosen_not = {(u.get("kind"), u.get("name")) for u in unticked}
     wanted = PROFILES[profile]
     rows = []
+    connected = _connected(Path(manifest)) if manifest else {}
 
     def row(kind: str, name: str, blocker: tuple[str, str] | None) -> None:
         entry = {"kind": kind, "name": name, "what": wanted[kind], "state": "measured",
-                 "next": None, "lastTime": None}
+                 "next": None, "lastTime": None, "connectable": False}
+        if kind == "agent" and name in connected:
+            blocker = None
+            entry["what"] = f"{wanted[kind]}, through {connected[name]}"
+            entry["connectable"] = True
         if blocker:
-            entry.update(state="cannot", what=blocker[0], next=blocker[1])
+            entry.update(state="cannot", what=blocker[0], next=blocker[1],
+                         connectable=kind == "agent")
         elif (kind, name) in chosen_not:
             entry.update(state="not-chosen", what="Left out by you",
                          next="Tick it above to include it.")
@@ -238,9 +245,9 @@ def audit_plan(store: Path, run_id: str, profile: str,
 
     embedding = ("Embedding model: it is not benchmarked", "Nothing to do.")
     undriven = ("Declared, but nothing OPAAS can drive reaches it",
-                "Start it and scan again, or add its adapter and endpoint to system.json.")
+                "Connect it, or start it and scan again.")
     rerouted = ("Its tools must be rerouted to OPAAS's mock server first",
-                "Declare tools_listen for it in system.json.")
+                "Point them there, then connect it.")
     project = scan["project"]
     if project:
         for model in project.get("models", []):
@@ -272,6 +279,18 @@ def audit_plan(store: Path, run_id: str, profile: str,
     return {"profile": profile, "benchArgs": wanted["benchArgs"], "repeats": wanted["repeats"],
             "rows": rows, "measured": count["measured"], "cannot": count["cannot"],
             "notChosen": count["not-chosen"]}
+
+
+def _connected(path: Path) -> dict[str, str]:
+    """The manifest's agents `audit run` can already drive: name -> adapter and address."""
+    found = {}
+    for c in manifest_components(path) or []:
+        adapter = c.get("adapter")
+        if c.get("kind") != "agent" or not c.get("name") or not c.get("endpoint"):
+            continue
+        if adapter in ("http", "mcp") or (adapter in _rerouted() and c.get("tools_listen")):
+            found[c["name"]] = f"{adapter} at {c['endpoint']}"
+    return found
 
 
 def _rerouted() -> frozenset[str]:
@@ -311,7 +330,8 @@ def manifest_components(path: Path) -> list[dict[str, Any]] | None:
     components = document.get("components") if isinstance(document, dict) else None
     if not isinstance(components, list):
         return None
-    return [{key: c.get(key) for key in ("id", "kind", "model", "name", "adapter")
+    return [{key: c.get(key) for key in ("id", "kind", "model", "name", "adapter", "endpoint",
+                                         "tools_listen")
              if c.get(key) is not None} for c in components if isinstance(c, dict)]
 
 

@@ -119,7 +119,16 @@ function drawPlan(form) {
       td.textContent = text;
       tr.append(td);
     }
-    if (r.state !== "measured") tr.className = "dim";
+    if (r.connectable) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn";
+      button.dataset.connectAgent = r.name;
+      button.textContent = r.state === "cannot" ? "Connect…" : "Change…";
+      button.setAttribute("aria-label", `${button.textContent} ${r.name}`);
+      tr.children[2].append(" ", button);
+    }
+    if (r.state !== "measured" && !r.connectable) tr.className = "dim";
     rows.append(tr);
   }
   form.querySelector("[data-plan-summary]").textContent =
@@ -138,7 +147,8 @@ async function loadPlan(form) {
   const profile = form.querySelector('[name="profile"]:checked').value;
   form.querySelector("[data-start]").disabled = true;
   try {
-    const answer = await api("/api/plan", {run: inventoryRun, profile, unticked});
+    const answer = await api("/api/plan", {run: inventoryRun, profile, unticked,
+      manifest: form.querySelector('[name="manifest"]').value.trim()});
     if (asked !== planAsked) return; // a later choice is on its way
     plan = answer;
     drawPlan(form);
@@ -147,6 +157,87 @@ async function loadPlan(form) {
     plan = null;
     form.querySelector("[data-plan-summary]").textContent = e.message;
   }
+}
+
+const REROUTED = ["a2a", "dify", "flowise", "langgraph", "langserve", "n8n", "open-webui"];
+
+// Connecting an agent (D91): the page only builds `opaas audit connect`.
+function connectPanel(form) {
+  const panel = form.querySelector("[data-connect]");
+  const field = (name) => panel.querySelector(`[data-connect-${name}]`);
+  let agent = null;
+  const show = () => {
+    const adapter = field("adapter").value;
+    for (const el of panel.querySelectorAll("[data-connect-for]")) {
+      const wanted = el.dataset.connectFor.split(" ");
+      el.classList.toggle("hidden",
+        !wanted.includes(adapter) && !(wanted.includes("rerouted") && REROUTED.includes(adapter)));
+    }
+  };
+  const fail = (message) => {
+    field("error").textContent = message;
+    field("error").classList.toggle("hidden", !message);
+  };
+  const save = async () => {
+    const manifest = form.querySelector('[name="manifest"]').value.trim();
+    const adapter = field("adapter").value;
+    const args = ["audit", "connect", manifest, "--agent", agent, "--adapter", adapter,
+      "--endpoint", field("endpoint").value.trim()];
+    const extra = [["rerouted", "--tools-listen", "tools"],
+      ["flowise langgraph", "--assistant", "assistant"], ["open-webui", "--model", "model"]];
+    for (const [who, option, name] of extra) {
+      const wanted = who.split(" ");
+      const applies = wanted.includes(adapter)
+        || (wanted.includes("rerouted") && REROUTED.includes(adapter));
+      if (applies && field(name).value.trim()) args.push(option, field(name).value.trim());
+    }
+    if (!/^([A-Za-z]:[\\/]|[\\/])/.test(manifest)) return fail("Enter the manifest's full path under Advanced.");
+    if (!field("endpoint").value.trim()) return fail("Enter the agent's address.");
+    if (REROUTED.includes(adapter) && !field("confirm").checked) {
+      return fail("Confirm that its tools point at OPAAS's mock server.");
+    }
+    fail("");
+    field("save").disabled = true;
+    const run = async (job) => {
+      const done = await settled((await api("/api/jobs", job)).id, () => false);
+      if (done.exitCode !== 0) {
+        const said = (done.log || "").trim().split("\n").filter((l) => l.trim()).slice(-3).join(" ");
+        throw new Error(said || "The connection could not be saved.");
+      }
+    };
+    try {
+      // The agent must be in the manifest before it can be connected.
+      if (form.querySelector('[name="draft"]').checked) {
+        await run({args: systemCommands(form)[0]});
+      }
+      await run({args, confirmRerouted: field("confirm").checked});
+      panel.classList.add("hidden");
+      await loadPlan(form);
+    } catch (e) {
+      fail(e.message);
+    }
+    field("save").disabled = false;
+  };
+  form.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-connect-agent]");
+    if (!button) return;
+    agent = button.dataset.connectAgent;
+    field("name").textContent = agent;
+    fail("");
+    panel.classList.remove("hidden");
+    show();
+    field("adapter").focus();
+  });
+  field("adapter").addEventListener("change", show);
+  field("save").addEventListener("click", save);
+  field("cancel").addEventListener("click", () => panel.classList.add("hidden"));
+  // Enter here saves the connection: it must not start the audit.
+  panel.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.target.tagName === "INPUT") {
+      event.preventDefault();
+      save();
+    }
+  });
 }
 
 function systemCommands(form) {
@@ -185,7 +276,7 @@ if (systemForm) {
   systemForm.addEventListener("preview", refresh);
   systemForm.addEventListener("refresh", () => { refresh(); loadPlan(systemForm); });
   systemForm.addEventListener("change", (event) => {
-    if (["profile", "draft"].includes(event.target.name)) loadPlan(systemForm);
+    if (["profile", "draft", "manifest"].includes(event.target.name)) loadPlan(systemForm);
   });
   // What was ticked, as the manifest names it: models by model, agents by name.
   const chosenIds = async (manifest) => {
@@ -236,6 +327,7 @@ if (systemForm) {
       submit.textContent = submit.dataset.label;
     }
   });
+  connectPanel(systemForm);
   refresh();
 }
 

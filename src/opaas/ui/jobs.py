@@ -40,6 +40,7 @@ ALLOWED: frozenset[tuple[str, str | None]] = frozenset({
     ("audit", "run"),
     ("audit", "draft"),
     ("audit", "validate"),
+    ("audit", "connect"),
     ("inquest", "audit"),
     ("swarm", "analyze"),
     ("card", "build"),
@@ -73,8 +74,9 @@ def check_command(args: Sequence[str], *, confirmed_rerouted: bool = False) -> N
     if command == "certificate" and "--run" not in args:
         raise JobError("The dashboard renders only a run's audit certificate: "
                        "`certificate --run <id>`.")
-    if command == "smith" and _option(args, "--agent", "-a") in REROUTED_AGENTS \
-            and not confirmed_rerouted:
+    adapter = (_option(args, "--agent", "-a") if command == "smith"
+               else _option(args, "--adapter") if sub == "connect" else None)
+    if adapter in REROUTED_AGENTS and not confirmed_rerouted:
         raise JobError("This agent's tools must point at OPAAS's mock MCP server before the "
                        "run, or its scenarios act on real tools (D68). Confirm it to go on.")
 
@@ -97,6 +99,9 @@ def endpoint_of(args: Sequence[str]) -> str | None:
     # before may not have written yet: it waits for all of them instead.
     if list(args[:2]) == ["audit", "run"]:
         return EVERY_ENGINE
+    # It writes a manifest and calls nothing, so it waits for nobody.
+    if list(args[:2]) == ["audit", "connect"]:
+        return None
     explicit = _option(args, "--base-url") or _option(args, "--endpoint")
     if explicit:
         return explicit.rstrip("/")
