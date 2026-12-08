@@ -366,7 +366,7 @@ def test_the_system_page_shows_coverage_card_composition_and_members(client, sys
         assert f"<h3>{q} · " in page
     assert "Action recoverability" in page and "actionRecoverability</h3>" not in page
     assert "agent → llm" in page and "system-audit/bench-llm.json" in page
-    assert "Generate certificate v1" in page  # a system report can be certified
+    assert "Generate again as v1" in page  # a system report can be certified
 
 
 def test_validating_a_manifest_is_a_job_drafting_one_too():
@@ -851,3 +851,29 @@ def test_the_overview_does_not_call_the_audit_certificate_signed(client):
     """The dashboard renders unsigned certificates (D81)."""
     page = client.get("/").text
     assert "signed certificate" not in page and "Self-attested" in page
+
+
+def test_an_audits_own_certificate_is_offered_and_the_draft_marker_is_not_shown(client, tmp_path):
+    """The audit already wrote a certificate; saying there is none contradicts its files."""
+    register_backend(FakeBackend)
+    system = tmp_path / "system.json"
+    system.write_text(json.dumps({
+        "format": 1, "id": "system",
+        "purpose": "TO COMPLETE: the intended use of this system.",
+        "components": [{"id": "llm", "kind": "model", "backend": "fake",
+                        "model": "fake/model-1b"}]}), encoding="utf-8")
+    result = runner.invoke(cli, ["audit", "run", str(system), "-o", str(tmp_path / "out"),
+                                 "--skip", "discover", "--bench-args",
+                                 "--suite capability --dataset opaas-smoke --max-tokens 8",
+                                 "-n", "1", "--no-open"])
+    assert result.exit_code == 0, result.output
+    record = max((r for r in list_runs() if r["kind"] == "audit"), key=lambda r: r["runId"])
+    run = record["runId"]
+    page = client.get(f"/runs/{run}").text
+    assert "Written by this audit" in page and "No certificate yet" not in page
+    assert "System audit" in page and "System · system" not in page
+    certificate = client.get(f"/runs/{run}/files/system-audit/certificate.html")
+    assert certificate.status_code == 200
+    for text in (page, certificate.text):
+        assert "Intended use not stated." in text
+        assert "TO COMPLETE" not in text

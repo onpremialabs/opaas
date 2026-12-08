@@ -60,6 +60,7 @@ from opaas.web.site import (
     coverage_table_html,
     esc,
     quantization_html,
+    stated_purpose,
     threshold_verdicts,
 )
 
@@ -383,7 +384,7 @@ def _render_system_printable(entry: Entry, *, verify_url: str | None,
 
   <section class="subject">
     <h2>{esc(entry.model)}</h2>
-    <p class="facts"><span>{esc(entry.system.get("purpose", ""))}</span></p>
+    <p class="facts"><span>{esc(stated_purpose(entry.system))}</span></p>
     <p class="facts"><span>Components: {components}</span></p>
   </section>
 

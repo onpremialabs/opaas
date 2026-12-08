@@ -10,6 +10,17 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Fixed — the system's certificate and title
+
+- The run page of a system audit said there was no certificate although the
+  audit had written one; it now opens and downloads it, and offers to generate
+  it again as a version.
+- The draft's `TO COMPLETE` marker is shown as "Intended use not stated." on
+  the page, the certificate and the site. The report keeps the marker, and the
+  system stays not certifiable.
+- A draft of one environment takes the project's name as the system's id when
+  `--id` is not given, instead of `system`. A manifest that exists keeps its id.
+
 ### Fixed — the overview no longer promises a signed certificate
 
 - It said the result is a signed certificate anyone can verify offline. The

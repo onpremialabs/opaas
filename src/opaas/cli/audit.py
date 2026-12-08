@@ -247,7 +247,8 @@ def draft_command(
     manifest: Annotated[list[Path], typer.Option(
         "--manifest", help="Tool manifest (MCP tools/list or OpenAI functions). Repeatable.")]
     = None,
-    system_id: Annotated[str, typer.Option("--id", help="The system's id.")] = "system",
+    system_id: Annotated[str | None, typer.Option(
+        "--id", help="The system's id. Without it, the project's name, or `system`.")] = None,
     purpose: Annotated[str | None, typer.Option(
         "--purpose", help="The intended use. Left as a marker when omitted: the system is not "
         "certifiable until a person writes it.")] = None,
@@ -313,7 +314,8 @@ def draft_command(
         if records_key is not None:
             source["key"] = os.path.relpath(records_key.resolve(),
                                             out.resolve().parent).replace("\\", "/")
-    document, notes = draft_manifest(observed, system_id=system_id, purpose=purpose,
+    named = system_id or (observed.get("project") or {}).get("name") or "system"
+    document, notes = draft_manifest(observed, system_id=named, purpose=purpose,
                                      records=imported.records if imported else None,
                                      records_source=source)
     if existing is not None:
