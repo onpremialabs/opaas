@@ -14,7 +14,7 @@ from opaas.cli.sprite import MASCOT
 from opaas.core.store import list_runs, runs_dir
 from opaas.ui.app import COOKIE, create_app
 from opaas.ui.jobs import JobError, JobManager, check_command, endpoint_of
-from opaas.ui.views import _compliance, _cut
+from opaas.ui.views import _compliance, _connected, _cut
 
 from .conftest import FakeBackend
 
@@ -877,3 +877,22 @@ def test_an_audits_own_certificate_is_offered_and_the_draft_marker_is_not_shown(
     for text in (page, certificate.text):
         assert "Intended use not stated." in text
         assert "TO COMPLETE" not in text
+
+
+def test_connecting_a_rerouted_agent_needs_a_confirmation_and_waits_for_nobody(tmp_path):
+    args = ["audit", "connect", "system.json", "--agent", "a", "--adapter", "n8n",
+            "--endpoint", "http://127.0.0.1:5678"]
+    with pytest.raises(JobError):
+        check_command(args)
+    check_command(args, confirmed_rerouted=True)
+    assert endpoint_of(args) is None
+
+
+def test_the_plan_counts_an_agent_the_manifest_already_reaches(tmp_path):
+    system = tmp_path / "system.json"
+    system.write_text(json.dumps({"components": [
+        {"id": "a", "kind": "agent", "name": "a", "adapter": "http",
+         "endpoint": "http://127.0.0.1:9"},
+        {"id": "b", "kind": "agent", "name": "b", "adapter": "n8n",
+         "endpoint": "http://127.0.0.1:9"}]}), encoding="utf-8")
+    assert _connected(system) == {"a": "http at http://127.0.0.1:9"}

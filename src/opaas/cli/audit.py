@@ -29,6 +29,7 @@ from opaas.cli.common import (
     read_json,
     recorded_run,
     refuse_overwrite,
+    success,
 )
 from opaas.core.evidence import envelope, write_document
 from opaas.core.hashing import file_digest
@@ -314,7 +315,7 @@ def draft_command(
         if records_key is not None:
             source["key"] = os.path.relpath(records_key.resolve(),
                                             out.resolve().parent).replace("\\", "/")
-    named = system_id or (observed.get("project") or {}).get("name") or "system"
+    named = system_id or (observed.get("project") or {}).get("root") or "system"
     document, notes = draft_manifest(observed, system_id=named, purpose=purpose,
                                      records=imported.records if imported else None,
                                      records_source=source)
@@ -341,6 +342,39 @@ def draft_command(
         console.print(f"  {component['kind']:<11} {_plain(component['id'])}")
     console.print(f"\n{out}: complete the purpose, check what was drafted, then run "
                   "`opaas audit template` and `opaas audit run`.")
+
+
+@app.command("connect")
+def connect_command(
+    system: Annotated[Path, typer.Argument(help="The system manifest.")],
+    agent: Annotated[str, typer.Option("--agent", "-a", help="The agent's id or name in it.")],
+    adapter: Annotated[str, typer.Option(
+        "--adapter", help="http, mcp, a2a, dify, flowise, langgraph, langserve, n8n or "
+        "open-webui.")],
+    endpoint: Annotated[str, typer.Option("--endpoint", help="Where the agent answers.")],
+    tools_listen: Annotated[str | None, typer.Option(
+        "--tools-listen", help="host:port where its tools already point (all but http and "
+        "mcp).")] = None,
+    assistant: Annotated[str | None, typer.Option(
+        "--assistant", help="Flowise chatflow id, or LangGraph assistant.")] = None,
+    model: Annotated[str | None, typer.Option(
+        "--model", help="The Open WebUI model or agent id.")] = None,
+) -> None:
+    """Declares how to reach an agent of the manifest, so the audit can drive it."""
+    from opaas.system.draft import connect_agent
+
+    try:
+        document = connect_agent(read_json(system), agent, adapter=adapter, endpoint=endpoint,
+                                 tools_listen=tools_listen, assistant=assistant, model=model)
+        load_manifest(document, known_adapters=tuple(available_agents()))
+    except (OSError, ValueError) as exc:
+        error(f"[red]{_plain(exc)}[/red]")
+        raise typer.Exit(code=2) from None
+    system.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n",
+                      encoding="utf-8")
+    success(f"[green]{_plain(agent)} is declared as {adapter}.[/green]")
+    if adapter == "dify":
+        console.print("  Set OPAAS_AGENT_TOKEN to the app's API key before the audit.")
 
 
 @app.command("template")

@@ -9,7 +9,7 @@ from opaas.adapters import register_backend
 from opaas.cli.main import app
 from opaas.core.evidence import envelope, write_document
 from opaas.system import load_manifest
-from opaas.system.draft import PURPOSE_PLACEHOLDER, draft_manifest
+from opaas.system.draft import PURPOSE_PLACEHOLDER, draft_manifest, update_manifest
 from opaas.system.report import Member, build_report
 from opaas.system.watch import watch_system
 
@@ -100,7 +100,7 @@ def test_audit_draft_writes_a_valid_manifest_and_never_overwrites(tmp_path):
 def test_a_draft_of_one_environment_is_named_after_its_project(tmp_path):
     inventory = tmp_path / "inventory.json"
     inventory.write_text(json.dumps({"kind": "inventory", "inventory": {
-        **INVENTORY, "project": {"name": "support-bot",
+        **INVENTORY, "project": {"root": "support-bot",
                                  "models": [{"name": "qwen", "servedBy": "ollama"}]}}}),
                          encoding="utf-8")
     for args, expected in (([], "support-bot"), (["--id", "chosen"], "chosen")):
@@ -203,3 +203,23 @@ def test_watch_on_a_system_certificate_end_to_end(tmp_path):
                                   "--member", f"llm={tampered}", "--out", str(out)])
     assert refused.exit_code == 2
     assert "not the member the system report certifies" in " ".join(refused.output.split())
+
+
+def test_connecting_an_agent_changes_it_alone_and_a_new_draft_does_not_repeat_it(tmp_path):
+    out = tmp_path / "system.json"
+    declared = {"id": "support", "kind": "agent", "adapter": "declared", "name": "support"}
+    manifest = {"format": 1, "id": "s", "purpose": "p", "components": [declared]}
+    out.write_text(json.dumps(manifest), encoding="utf-8")
+    args = ["audit", "connect", str(out), "--agent", "support", "--adapter", "http"]
+    leaked = runner.invoke(app, [*args, "--endpoint", "http://u:secret@127.0.0.1:9/a"])
+    assert leaked.exit_code == 2 and "secret" not in out.read_text(encoding="utf-8")
+    real = runner.invoke(app, ["audit", "connect", str(out), "--agent", "support", "--adapter",
+                               "a2a", "--endpoint", "http://127.0.0.1:9"])
+    assert real.exit_code == 2 and "tools-listen" in real.output
+    result = runner.invoke(app, [*args, "--endpoint", "http://127.0.0.1:9000/agent"])
+    assert result.exit_code == 0, result.output
+    connected = json.loads(out.read_text(encoding="utf-8"))
+    assert connected["components"] == [{**declared, "adapter": "http",
+                                        "endpoint": "http://127.0.0.1:9000/agent"}]
+    updated, _ = update_manifest(connected, {"components": [declared]})
+    assert updated["components"] == connected["components"]

@@ -377,4 +377,5 @@ input, select { min-height: 40px; padding: 0 10px; border-radius: 8px; border: 1
 /* The plan, before anything is launched (D89). */
 .profiles { border: 0; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 10px; min-width: 0; }
 .profiles legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.connect { margin: 14px 0; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
 .plan-summary { font-weight: 600; margin: 8px 0; }
