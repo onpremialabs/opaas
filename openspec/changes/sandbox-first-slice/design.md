@@ -31,6 +31,26 @@ files work unchanged; Firecracker needs its own images and KVM. What is lost: a
 weaker boundary than a VM. The boundary is behind a `Runtime` interface so a
 microVM runtime can be added.
 
+**Three networks, and the gateway on all of them.** The agent's network holds only
+the agent and the gateway, so every call to a model, a tool or a mailbox passes
+where it is recorded. The test services sit on a network the agent is not on, and
+the engine is reached over a third. The gateway forwards declared routes only, so
+the probes' routes are not reachable from the agent. The spike had one network and
+let the agent call the tools and read the probes directly. A service that is not
+HTTP is declared, its connections are recorded, and policies over its operations
+are undecidable.
+
+**Only the agent's code is mounted.** Scenarios, seeds and expectations never
+enter the agent's container.
+
+**The gateway's own egress is closed too.** Its network to the engine is internal,
+reaching only a relay on that bridge, so its code is not the only thing limiting
+it. Not yet tried.
+
+**The gVisor platform follows the host, and is reported.** On WSL2 with mirrored
+networking `systrap` does not start and `ptrace` does (`spike.md`). The report
+records the platform.
+
 **The model stays outside.** The only default egress is the gateway to the running
 engine. Alternative: run a model inside the replica; rejected, it measures another
 deployment and needs a second GPU allocation.
@@ -71,10 +91,16 @@ an image reach nothing.
 - [Windows hosts] → WSL2 required; the command says so instead of trying.
 - [The gateway itself is reachable by the agent] → It accepts only the declared
   routes and keeps its log on a volume the agent cannot mount.
+- [A connection the network refuses leaves no record] → Try gVisor's packet log;
+  where it gives nothing, the report says blocked attempts were not observed.
+- [Disk and memory on a developer laptop] → The spike took 8 GB of disk with a
+  9B model loaded; say the requirement in the guide.
 - [Runs are slow: containers restart per repetition] → Measure it on the lab
   before optimising.
 
 ## Open Questions
 
+- What an operator who has not seen the harness pays to package an agent: the
+  spike was written by someone who had. Ask one before phase 2.
 - Whether `replica-report` enters the system report's matrix in this slice or the
   next. Assumed next: it does not change what is built here.
