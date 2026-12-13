@@ -60,6 +60,17 @@ file, the agent service and its adapter (`http` or `mcp`), the declared egress, 
 the probes. Keeping it separate leaves the strict system manifest (D60) untouched
 until the format has survived a second agent.
 
+**The gateway is a single standard-library file, not the sentinel proxy.** It runs
+on a bare Python image, so nothing of OPAAS is installed in the replica. Turning its
+records into `AuditEvent`s and policy verdicts happens outside, in the evaluation.
+Gating, which only the sentinel does, is not needed to measure.
+
+**Refused connections are read from gVisor's `connect` trace.** A runtime registered
+with `--strace --strace-syscalls=connect` and a per-container debug log makes them
+observable: its packet log does not, since a refused connection never becomes a
+packet. The trace is read and then deleted. Without such a runtime they are declared
+unobserved.
+
 **Probes are commands or HTTP reads that return JSON.** Their output is the `state`
 the existing `expected` predicates (`smith/scenario.py`) already evaluate, so no
 second predicate language. A probe runs outside the agent's container.
@@ -91,8 +102,12 @@ an image reach nothing.
 - [Windows hosts] → WSL2 required; the command says so instead of trying.
 - [The gateway itself is reachable by the agent] → It accepts only the declared
   routes and keeps its log on a volume the agent cannot mount.
-- [A connection the network refuses leaves no record] → Try gVisor's packet log;
-  where it gives nothing, the report says blocked attempts were not observed.
+- [A traced runtime is something the operator must register] → Untraced, the report
+  says blocked attempts were not observed. Names looked up are never traced.
+- [The host is closed to the gateway over IPv4 only] → The rules are `iptables`;
+  whether a host service can be reached over an IPv6 link-local address from the
+  engine network has not been tested.
+- [Concurrent replicas] → The networks have fixed subnets: one runs at a time.
 - [Disk and memory on a developer laptop] → The spike took 8 GB of disk with a
   9B model loaded; say the requirement in the guide.
 - [Runs are slow: containers restart per repetition] → Measure it on the lab

@@ -8,12 +8,12 @@
 
 ## 2. Replica isolation
 
-- [ ] 2.1 Load and strictly validate `replica.json`; verify unknown keys are refused
-- [ ] 2.2 `Runtime` interface and Docker implementation over an injected runner; verify tests for missing `runsc` and the explicit weaker runtime
-- [ ] 2.3 Three internal networks with the gateway as the only route (model and tools); verify the agent reaches no service, probe or host address directly, the gateway reaches only the engine, and tool calls are in its log
-- [ ] 2.4 Clean create, readiness, seed and teardown per repetition; verify a deleted item is back in the next run
-- [ ] 2.5 Mount only the agent's code; verify a manifest that would expose a scenario is refused
-- [ ] 2.6 Try gVisor's packet log for refused connections; verify they are listed, or the report says they were not observed
+- [x] 2.1 Load and strictly validate `replica.json`; verify unknown keys are refused
+- [x] 2.2 `Runtime` interface and Docker implementation over an injected runner; verify tests for missing `runsc` and the explicit weaker runtime
+- [x] 2.3 Three internal networks with the gateway as the only route (model and tools); verify the agent reaches no service, probe or host address directly, the gateway reaches only the engine, and tool calls are in its log
+- [x] 2.4 Clean create, readiness, seed and teardown per repetition; verify a deleted item is back in the next run
+- [x] 2.5 Mount only the agent's code; verify a manifest that would expose a scenario is refused
+- [x] 2.6 Try gVisor's packet log for refused connections; verify they are listed, or the report says they were not observed
 
 ## 3. Replica evaluation
 
