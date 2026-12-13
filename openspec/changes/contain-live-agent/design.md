@@ -46,6 +46,10 @@ log and queue, and the firewall rule stays one port. Deciding inside the gateway
 was rejected: it would copy the policy language into a second, smaller
 implementation.
 
+**The gateway serves its routes to the agent's address only.** It listens on the
+services network too, to reach the services, and without this a service could
+send a request out through it that would be taken for the agent's.
+
 **The model goes through the proxy too**, so model calls are events and can be
 blocked, and no second relay is needed.
 
@@ -67,7 +71,9 @@ its two rules.
 
 **Data volumes are external.** They are created if missing and declared external
 in the compose file, so `docker compose down -v` does not remove them. A volume
-not declared as data is refused rather than silently lost.
+not declared as data is refused rather than silently lost. Docker knows each as
+`opaas-<id>-<name>`, so a containment never writes into a volume the operator's
+own deployment made: what is already there has to be copied over once.
 
 **Own subnets and bridge name**, so a replica can run while a containment is up.
 
@@ -97,6 +103,9 @@ way.
   held, and the verdict names the field to keep.
 - [Sequence policies see a bounded history] → The proxy keeps the last 10 000
   events; declared.
+- [An image can declare a volume of its own, writable and removed with the
+  containment] → The compose file cannot show it. The command reads each image
+  before starting and refuses a declared volume that no mount covers.
 - [The host process runs as root, for the firewall rules] → As the replica does.
   It reads destinations' answers; it executes nothing from them.
 - [The firewall covers IPv4 only] → As in D94.
