@@ -47,7 +47,7 @@ RUN_FILE = "run.json"
 #: run: a reader concludes it from a `running` run whose process is gone.
 RUN_KINDS = frozenset(
     {"bench", "smith", "audit", "discover", "inquest", "swarm", "sentinel", "card", "compare",
-     "certificate"}
+     "certificate", "replica"}
 )
 FINAL_STATUSES = frozenset({"completed", "partial", "failed"})
 

@@ -87,7 +87,8 @@ class FakeReplica:
 
     def __enter__(self):
         if not self.starts:
-            raise ReplicaStartError("The replica did not start: no such image.")
+            raise ReplicaStartError("The replica did not start: no such image.",
+                                    public="The replica did not start.")
         return self
 
     def __exit__(self, *exc):

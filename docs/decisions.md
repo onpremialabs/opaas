@@ -52,17 +52,20 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ## D94 — Real agents are audited in a disposable replica
 
-**Status:** proposed · **Revises:** D68 (for replicas only) · **Affects:** [`openspec/changes/sandbox-first-slice/`](../openspec/changes/sandbox-first-slice/proposal.md)
+**Status:** applied · **Revises:** D68 (for replicas only) · **Affects:** `opaas replica`, `opaas.replica`, [`openspec/changes/sandbox-first-slice/`](../openspec/changes/sandbox-first-slice/proposal.md)
 
 `smith` measures an agent against OPAAS's mock tools. What the deployed harness and tools actually do is not measured, and D68 rightly forbids aiming scenarios at real ones.
 
-**What is decided.** The agent and its test services run in containers on gVisor, recreated for each run, with no egress but a recording gateway to the engine already running. Outcomes come from state probed after the run and from records taken outside the agent, never from what the agent says. The model is not deployed or downloaded. The design is in the OpenSpec change; nothing is implemented.
+**What is decided.** The agent and its test services run in containers on gVisor, recreated for each run, with no egress but a recording gateway to the engine already running. Outcomes come from state probed after the run and from records taken outside the agent, never from what the agent says. The model is not deployed or downloaded. The design is in the OpenSpec change, and [the guide](guide.md#8--a-real-agent-in-a-replica) says how to run it.
 
 **What is lost.**
 - **A replica is not production.** A result says what the agent did with test data and test services.
 - **The operator does the packaging.** An agent that cannot be put in containers is not measured this way.
 - **gVisor is a weaker boundary than a virtual machine**, and it needs Linux.
 - **A call over stdio or in process is not seen** by the gateway, so policies over it are undecidable.
+- **A task that leaves no state cannot be judged**: there is no predicate on the final answer.
+- **The names an agent looks up are not recorded**, and refused connections only under a traced runtime.
+- **One replica at a time** on a host: its networks have fixed subnets. The host is closed to the gateway over IPv4; IPv6 is untested.
 
 ## D93 — A smoke profile, and a smoke run certifies no system
 

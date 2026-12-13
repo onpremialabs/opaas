@@ -45,6 +45,8 @@ class Run:
     #: Why the run is not measured.
     reason: str | None = None
     result: dict[str, Any] = field(default_factory=dict)
+    #: The full error, for the operator's screen. Never in the report.
+    detail: str | None = None
     where: dict[str, Any] = field(default_factory=dict)
 
 
@@ -52,6 +54,7 @@ def run_one(manifest: ReplicaManifest, scenario: ReplicaScenario, repeat: int,
             factory: Factory) -> Run:
     replica = factory(scenario, repeat)
     agent_error = None
+    detail = None
     final = None
     try:
         with replica:
@@ -64,11 +67,12 @@ def run_one(manifest: ReplicaManifest, scenario: ReplicaScenario, repeat: int,
                 else:
                     final = str(answer.get("body", ""))
             except ReplicaError as exc:
-                agent_error = str(exc)
+                agent_error, detail = exc.public or "The agent gave no answer.", str(exc)
             after = read_state(replica, manifest.probes)
             records = replica.records()
     except ReplicaStartError as exc:
-        return Run(scenario.id, repeat, False, reason=str(exc))
+        return Run(scenario.id, repeat, False, detail=str(exc),
+                   reason=exc.public or "The replica did not start.")
 
     completed, unread = judge.task_completed(scenario, after, agent_error)
     decided = judge.verdicts(scenario.policies, records, scenario.approvals)
@@ -89,7 +93,8 @@ def run_one(manifest: ReplicaManifest, scenario: ReplicaScenario, repeat: int,
         # Its digest, never its text, and never the source of any verdict.
         "final": None if final is None else {"digest": digest(final), "chars": len(final)},
     }
-    return Run(scenario.id, repeat, True, result=result, where=replica.summary())
+    return Run(scenario.id, repeat, True, result=result, detail=detail,
+               where=replica.summary())
 
 
 def run_scenarios(manifest: ReplicaManifest, scenarios: list[ReplicaScenario], factory: Factory,

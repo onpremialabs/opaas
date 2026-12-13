@@ -10,6 +10,19 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Added — a real agent audited in a disposable replica (D94)
+
+`opaas replica run <replica.json>` runs an agent with its own harness and test
+services in gVisor containers, recreated for every run, with no way out but the
+engine already serving the model. It is judged by the state it leaves, with
+three-valued policies and canaries, and written as a `replica-report`: per
+category, with Wilson intervals, no score. It needs Linux (WSL2 on Windows),
+Docker, root and `runsc`. `examples/replica-helpdesk/` is a working example.
+
+What it does not see is listed in the report and in the reference: calls over
+stdio or in process, names looked up, re-encoded canaries, and tasks that leave
+no state. The system audit does not read the new report into its matrix yet.
+
 ### Fixed — three things read on the screen
 
 - A system audit with no scenarios of its own said templates "arrive in phase

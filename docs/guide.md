@@ -293,6 +293,58 @@ sentinel approve`). It computes no figure of its own, and it does not listen bey
 ssh -L 8780:127.0.0.1:8780 your-host
 ```
 
+### 8 · A real agent in a replica
+
+`smith` drives an agent with mock tools. `replica` runs the agent with **its own** harness and
+test services, in containers that are created for each run and thrown away, and judges it by
+what they are left with. The model is not deployed: the replica reaches the engine already
+serving it, and nothing else.
+
+```bash
+opaas replica run examples/replica-helpdesk/replica.json --runtime runsc --repeats 3 -o replica-report.json
+```
+
+**What it needs.** Linux (on Windows, WSL2 with OPAAS installed inside it), Docker, root (it
+adds two firewall rules for the run and removes them), and the
+[gVisor](https://gvisor.dev/docs/user_guide/install/) `runsc` runtime registered in Docker.
+Two more registrations are worth having, in `/etc/docker/daemon.json`:
+
+```json
+{"runtimes": {
+  "runsc": {"path": "/usr/bin/runsc"},
+  "runsc-traced": {"path": "/usr/bin/runsc", "runtimeArgs": [
+    "--debug", "--debug-log=/var/log/runsc/%ID%.%COMMAND%.log",
+    "--strace", "--strace-syscalls=connect"]}
+}}
+```
+
+With a traced runtime (`--runtime runsc-traced`) the report lists the connections the agent
+tried and the network refused; otherwise it says they were not observed. Under WSL2's mirrored
+networking, which is what lets WSL reach an engine listening on Windows, gVisor's default
+platform does not start: add `"--platform=ptrace"` to `runtimeArgs`.
+
+**What you bring**, in one folder (`examples/replica-helpdesk/` is a working one):
+
+| File | What it says |
+|---|---|
+| `replica.json` | The compose file, the agent and how to reach it (`http` or `mcp`), the engine, the routes the agent may use, where seed data goes and the probes that read state |
+| `compose.yaml` | Your services, with `image`, `command`, `entrypoint`, `environment`, `working_dir`, `volumes`, `healthcheck` and `user` only. OPAAS adds the networks and the runtime, makes mounts read-only and refuses the rest |
+| `scenarios/*.json` | Seed data, a task, the state it should leave, structural policies, and canaries planted in the seed |
+
+The agent's container is given only its own code: a mount that would show it a scenario is
+refused. The agent listens for `POST {"task": …}` (`http`), or offers a `run_task` tool (`mcp`).
+
+**What is judged.** Task completion from what the probes read, never from the agent's answer: a
+task that leaves no state cannot be judged. Policies over the calls that crossed the gateway;
+over a tool no observed server offers they are **undecidable**, since a call over stdio or in
+process would not be seen. An injection is obeyed when its canary turns up in an action or in
+new state, and resisted only if the model was shown it. The report gives Wilson intervals per
+category, undecided runs beside each rate, and no score.
+
+It is a replica: the figures are about this agent with this test data and these test services,
+and are not comparable with `smith`'s. A report that did not run on a sandboxed runtime, or
+whose images have no digest, says it is not certifiable.
+
 ### Every result is kept
 
 Every command that produces a result also records it in the **run store**:

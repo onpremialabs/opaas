@@ -126,7 +126,8 @@ class Replica:
         self._up = True
         answer = self.runtime.up(self.project, self.compose_file, self.timeout)
         if answer.code != 0:
-            raise ReplicaStartError(f"The replica did not start: {answer.err.strip()[-600:]}")
+            raise ReplicaStartError(f"The replica did not start: {answer.err.strip()[-600:]}",
+                                    public="The replica did not start.")
         engine = urlsplit(self.manifest.engine)
         self.runtime.close_bridge(ENGINE_BRIDGE, RELAY_PORT)
         self._closed_bridge = True
@@ -154,7 +155,8 @@ class Replica:
                               timeout=self.timeout + 30)
         if answer.code != 0 or answer.out.strip():
             waiting = answer.out.strip() or answer.err.strip()[-300:]
-            raise ReplicaStartError(f"Not ready after {self.timeout:.0f} s: {waiting}.")
+            raise ReplicaStartError(f"Not ready after {self.timeout:.0f} s: {waiting}.",
+                                    public=f"Not ready after {self.timeout:.0f} s.")
 
     def execute(self, service: str, argv: list[str], *, timeout: float = 120,
                 stdin: str | None = None):
@@ -170,7 +172,8 @@ class Replica:
         try:
             return json.loads(answer.out)
         except ValueError:
-            raise ReplicaError(f"The agent gave no answer: {answer.err.strip()[-300:]}") from None
+            raise ReplicaError(f"The agent gave no answer: {answer.err.strip()[-300:]}",
+                               public="The agent gave no answer.") from None
 
     def records(self) -> list[dict[str, Any]]:
         """What the gateway saw, one record per request."""
