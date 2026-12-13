@@ -78,7 +78,7 @@ def read_services(manifest: ReplicaManifest) -> dict[str, dict[str, Any]]:
     return services
 
 
-def _volume(manifest: ReplicaManifest, service: str, entry: Any) -> tuple[str, str, bool]:
+def resolve_volume(manifest: ReplicaManifest, service: str, entry: Any) -> tuple[str, str, bool]:
     """A volume as (source, target, is a host folder). Host sources are made absolute."""
     if not isinstance(entry, str) or entry.count(":") < 1:
         raise ReplicaError(f"Service '{service}': a volume is written source:target[:ro].")
@@ -97,7 +97,7 @@ def check_mounts(manifest: ReplicaManifest, services: dict[str, dict[str, Any]])
     """Refuses a mount that shows the agent its test, or lets it write what others read."""
     secret = [*manifest.scenario_files(), manifest.compose.resolve()]
     secret += [p for p in (manifest.base / "replica.json",) if p.is_file()]
-    volumes = {name: [_volume(manifest, name, v) for v in service.get("volumes") or []]
+    volumes = {name: [resolve_volume(manifest, name, v) for v in service.get("volumes") or []]
                for name, service in services.items()}
     shared = {source for name, mounts in volumes.items() if name != manifest.agent_service
               for source, _, is_folder in mounts if not is_folder}
@@ -115,7 +115,7 @@ def check_mounts(manifest: ReplicaManifest, services: dict[str, dict[str, Any]])
 
 
 def build(manifest: ReplicaManifest, *, runtime: str, gateway_dir: Path,
-          seed_dir: Path | None = None) -> dict[str, Any]:
+          seed_dir: Path | None = None, agent_image: str | None = None) -> dict[str, Any]:
     """The compose document to run. `gateway_dir` holds gateway.py and routes.json."""
     services = read_services(manifest)
     check_mounts(manifest, services)
@@ -128,7 +128,7 @@ def build(manifest: ReplicaManifest, *, runtime: str, gateway_dir: Path,
     built: dict[str, Any] = {}
     for name, service in services.items():
         entry = {k: v for k, v in service.items() if k != "volumes"}
-        mounts = [_volume(manifest, name, v) for v in service.get("volumes") or []]
+        mounts = [resolve_volume(manifest, name, v) for v in service.get("volumes") or []]
         lines = [f"{source}:{target}:ro" if is_folder else f"{source}:{target}"
                  for source, target, is_folder in mounts]
         if seed_dir is not None and name in manifest.seed:
@@ -136,6 +136,9 @@ def build(manifest: ReplicaManifest, *, runtime: str, gateway_dir: Path,
         if lines:
             entry["volumes"] = lines
         entry["runtime"] = runtime
+        if name == manifest.agent_service and agent_image:
+            # What was searched is what runs, wherever the tag points by now.
+            entry["image"] = agent_image
         if name == manifest.agent_service:
             entry["networks"] = {"agent": {"ipv4_address": address("agent", 20)}}
             entry["extra_hosts"] = [f"{host}:{agent_side}" for host in agent_hosts]
@@ -178,4 +181,4 @@ def build(manifest: ReplicaManifest, *, runtime: str, gateway_dir: Path,
 
 
 __all__ = ["ALLOWED_KEYS", "BASE_SUBNET", "GATEWAY", "GATEWAY_DIR", "address", "build",
-           "check_mounts", "read_services", "subnet"]
+           "check_mounts", "read_services", "resolve_volume", "subnet"]

@@ -13,8 +13,9 @@ from opaas.cli.main import app
 from opaas.core.store import list_runs
 from opaas.replica import ReplicaError, compose
 from opaas.replica.manifest import load_manifest
-from opaas.replica.runtime import RuntimeInfo
+from opaas.replica.runtime import ImageContents, RuntimeInfo
 from opaas.replica.scenario import load_scenarios
+from tests.test_replica_contents import archive
 from tests.test_replica_evaluation import FakeReplica
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "replica-helpdesk" / "replica.json"
@@ -40,6 +41,12 @@ class FakeRuntime:
         if self.name == "absent":
             raise ReplicaError("Docker has no runtime 'absent'. Run `runsc install`.")
         return RuntimeInfo(self.name, self.sandboxed, "systrap", "/var/log/runsc")
+
+    #: Files the fake image holds: name -> content.
+    image: dict[str, bytes] = {}
+
+    def export_image(self, image, into):
+        return ImageContents("sha256:searched", {}, archive(into / "image.tar", self.image))
 
 
 @pytest.fixture
@@ -74,6 +81,27 @@ def test_an_existing_report_is_not_replaced_without_force(linux, tmp_path):
     assert invoke(tmp_path).exit_code == 2
     assert (tmp_path / "report.json").read_text(encoding="utf-8") == "{}"
     assert invoke(tmp_path, "--force").exit_code == 0
+
+
+def test_an_agent_given_its_test_stops_the_command_before_a_run_is_recorded(
+        linux, tmp_path, monkeypatch):
+    scenario = (EXAMPLE.parent / "scenarios" / "refund.json").read_bytes()
+    monkeypatch.setattr(FakeRuntime, "image", {"app/notes.txt": scenario})
+    result = invoke(tmp_path)
+    assert result.exit_code == 2 and "refund.json" in result.output
+    assert not list_runs() and not (tmp_path / "report.json").exists()
+
+
+def test_the_searched_image_is_what_runs_and_the_report_says_what_was_not_looked_for(
+        linux, tmp_path, monkeypatch):
+    used = []
+    monkeypatch.setattr(cli, "Replica",
+                        lambda *a, **k: used.append(k["agent_image"]) or FakeReplica())
+    assert invoke(tmp_path).exit_code == 0
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    assert set(used) == {"sha256:searched"}
+    assert report["replica"]["agentSearched"] == {"image": "sha256:searched", "files": 1}
+    assert any("re-encoded copy is not detected" in line for line in report["limitations"])
 
 
 def test_outside_linux_it_says_where_to_run_and_records_nothing(monkeypatch, tmp_path):

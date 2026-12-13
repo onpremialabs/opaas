@@ -53,13 +53,14 @@ class Replica:
 
     def __init__(self, manifest: ReplicaManifest, runtime: Runtime, workdir: Path, *,
                  seed: dict[str, Any] | None = None, canaries: tuple[str, ...] = (),
-                 timeout: float = 120,
+                 agent_image: str | None = None, timeout: float = 120,
                  relay: Callable[..., _Closable] = _relay, platform: str = sys.platform) -> None:
         self.manifest = manifest
         self.runtime = runtime
         self.workdir = workdir
         self.seed = seed or {}
         self.canaries = canaries
+        self.agent_image = agent_image
         self.timeout = timeout
         self._relay_factory = relay
         self._platform = platform
@@ -101,7 +102,7 @@ class Replica:
                 (seed_dir / name).write_text(json.dumps(content, ensure_ascii=False),
                                              encoding="utf-8")
         document = compose.build(self.manifest, runtime=info.name, gateway_dir=gateway,
-                                 seed_dir=seed_dir)
+                                 seed_dir=seed_dir, agent_image=self.agent_image)
         # JSON is YAML: compose reads it, and nothing needs quoting by hand.
         self.compose_file.write_text(json.dumps(document, indent=2), encoding="utf-8")
         return document

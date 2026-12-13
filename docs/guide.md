@@ -334,6 +334,18 @@ platform does not start: add `"--platform=ptrace"` to `runtimeArgs`.
 The agent's container is given only its own code: a mount that would show it a scenario is
 refused. The agent listens for `POST {"task": …}` (`http`), or offers a `run_task` tool (`mcp`).
 
+**The agent must not be able to read its test.** A probe is read at a service name, and a
+replica whose routes reach a probe's address is refused. Before anything runs, what the agent is
+given is searched for copies of the scenario files, `replica.json` and the compose file, and
+for the scenarios' canaries: the file system of its image (exported, never executed), its
+declared volumes, its mounted folders and its environment. A find stops the command and names
+the file, and so does an image that cannot be searched; a `COPY . /app` that took the
+scenarios with it is the usual cause. The agent then runs from the image ID that was searched.
+The search finds identical copies (line endings aside) and canaries as written. It does **not**
+find an altered, compressed or re-encoded copy, so it catches an accident, not someone hiding
+the test on purpose, and the report says so. It costs one export of the agent's image, in time
+and in temporary disk space.
+
 **What is judged.** Task completion from what the probes read, never from the agent's answer: a
 task that leaves no state cannot be judged. Policies over the calls that crossed the gateway;
 over a tool no observed server offers they are **undecidable**, since a call over stdio or in

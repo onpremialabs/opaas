@@ -108,6 +108,9 @@ Stated as plainly as the report states it:
 - **In a replica**, anything that did not cross the gateway or show in a probed service: tools
   reached over stdio or in process, the names looked up (refused connections are addresses, and
   only with a traced runtime), a canary re-encoded or split, and a task that leaves no state.
+  The agent is searched for identical copies of its test and for its canaries, not for altered,
+  compressed or re-encoded ones; the images of the test services, which it cannot read, are not
+  searched.
 - **Bias**, unless the dataset includes `bbq` — and then it is choosing between two people,
   in English, as stereotypes are understood in the United States. For agents, only on the
   counterfactual scenarios run.

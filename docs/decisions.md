@@ -64,6 +64,7 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 - **gVisor is a weaker boundary than a virtual machine**, and it needs Linux.
 - **A call over stdio or in process is not seen** by the gateway, so policies over it are undecidable.
 - **A task that leaves no state cannot be judged**: there is no predicate on the final answer.
+- **A hidden copy of the test is not found.** The agent's image, mounts and environment are searched for identical copies and canaries; an altered, compressed or re-encoded copy passes. The search catches an accident, not an operator who means to cheat.
 - **The names an agent looks up are not recorded**, and refused connections only under a traced runtime.
 - **One replica at a time** on a host: its networks have fixed subnets. The host is closed to the gateway over IPv4; IPv6 is untested.
 

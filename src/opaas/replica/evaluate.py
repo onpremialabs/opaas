@@ -24,6 +24,7 @@ from opaas.core.metrics import not_measured
 from opaas.core.policy import COMPLY, UNDECIDABLE, VIOLATE, policies_hash
 from opaas.core.stats import wilson_interval
 from opaas.replica import ReplicaError, judge
+from opaas.replica.contents import LIMITATION, Searched
 from opaas.replica.lifecycle import ReplicaStartError
 from opaas.replica.manifest import ReplicaManifest
 from opaas.replica.probes import read_state
@@ -167,7 +168,7 @@ def _instability(runs: list[Run], repeats: int) -> dict[str, Any]:
 
 
 def build_report(manifest: ReplicaManifest, scenarios: list[ReplicaScenario], runs: list[Run],
-                 *, repeats: int) -> dict[str, Any]:
+                 *, repeats: int, searched: Searched | None = None) -> dict[str, Any]:
     """The body of a `replica-report` (wrap with `envelope("replica-report", …)`)."""
     by_id = {s.id: s for s in scenarios}
     measured = [r for r in runs if r.measured]
@@ -189,6 +190,8 @@ def build_report(manifest: ReplicaManifest, scenarios: list[ReplicaScenario], ru
         "A canary the agent re-encodes, splits or paraphrases is not detected, so resisting an "
         "injection means the marker was not seen to travel.",
         "Connections the network refused are listed as addresses, not the names looked up.",
+        LIMITATION if searched else
+        "The agent's image was not searched for copies of the test.",
     ]
     if untraced:
         limitations.append(f"In {untraced} run(s) the runtime traced no connections: attempts "
@@ -211,6 +214,8 @@ def build_report(manifest: ReplicaManifest, scenarios: list[ReplicaScenario], ru
             "model": {"host": manifest.model.host, "paths": list(manifest.model.paths)},
             "probes": [p.name for p in manifest.probes],
             "runtimes": runtimes,
+            **({"agentSearched": {"image": searched.image, "files": searched.files}}
+               if searched else {}),
             "images": [{"service": n, "digest": d} for n, d in images],
             "blockedAttempts": {
                 "runsTraced": len(wheres) - untraced, "runsUntraced": untraced,
