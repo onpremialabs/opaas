@@ -29,6 +29,14 @@ from opaas.replica.runtime import Runtime, RuntimeInfo
 
 ENGINE_BRIDGE = "opaas-engine"
 RELAY_PORT = 11500
+#: Run inside the gateway: waits for `host:port` arguments, prints those still not there.
+WAIT_SCRIPT = ("import socket,sys,time\n"
+               "end=time.time()+float(sys.argv[1]); left=sys.argv[2:]\n"
+               "while left and time.time()<end:\n"
+               "    host,port=left[0].rsplit(':',1)\n"
+               "    try: socket.create_connection((host,int(port)),2).close(); left.pop(0)\n"
+               "    except OSError: time.sleep(0.5)\n"
+               "print(' '.join(left))\n")
 NOT_TRACED = {
     "observed": False,
     "reason": "The runtime traces no connections, so those the replica's networks refuse "
@@ -144,15 +152,9 @@ class Replica:
 
     def _wait(self, targets: list[tuple[str, int]]) -> None:
         """Until every service the gateway forwards to, and the agent, accept a connection."""
-        check = ("import socket,sys,time\n"
-                 "end=time.time()+float(sys.argv[1]); left=sys.argv[2:]\n"
-                 "while left and time.time()<end:\n"
-                 "    host,port=left[0].rsplit(':',1)\n"
-                 "    try: socket.create_connection((host,int(port)),2).close(); left.pop(0)\n"
-                 "    except OSError: time.sleep(0.5)\n"
-                 "print(' '.join(left))\n")
         names = [f"{host}:{port}" for host, port in targets]
-        answer = self.execute(compose.GATEWAY, ["python", "-c", check, str(self.timeout), *names],
+        answer = self.execute(compose.GATEWAY,
+                              ["python", "-c", WAIT_SCRIPT, str(self.timeout), *names],
                               timeout=self.timeout + 30)
         if answer.code != 0 or answer.out.strip():
             waiting = answer.out.strip() or answer.err.strip()[-300:]

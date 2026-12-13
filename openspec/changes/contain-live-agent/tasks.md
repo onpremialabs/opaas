@@ -18,7 +18,7 @@
 
 ## 4. The command, the example and the documents
 
-- [ ] 4.1 Add `opaas sentinel contain`: start, state what is not controlled, serve, and refuse an image volume that no mount covers, and remove everything but the data on exit; verify with an injected runtime and the CLI experience tests
-- [ ] 4.2 Add an example containment from the help desk lab with blocking and approval policies
-- [ ] 4.3 Verify on real Docker: a blocked call, a held one approved and denied, an undeclared destination, an external route, data kept across a restart, and nothing reachable after stopping
-- [ ] 4.4 Write D95 with what is lost, and update the guide, the reference, the changelog, the README and CLAUDE.md
+- [x] 4.1 Add `opaas sentinel contain`: start, state what is not controlled, serve, and refuse an image volume that no mount covers, and remove everything but the data on exit; verify with an injected runtime and the CLI experience tests
+- [x] 4.2 Add an example containment from the help desk lab with blocking and approval policies
+- [x] 4.3 Verify on real Docker: a blocked call, a held one approved and denied, an undeclared destination, an external route, data kept across a restart, and nothing reachable after stopping
+- [x] 4.4 Write D95 with what is lost, and update the guide, the reference, the changelog, the README and CLAUDE.md

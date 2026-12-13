@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "helpdesk",
+  "compose": "compose.yaml",
+  "agent": {"service": "agent", "port": 8000},
+  "entry": 8600,
+  "model": {"host": "engine", "upstream": "http://127.0.0.1:11434", "paths": ["/api/chat"]},
+  "routes": [{"service": "tools", "port": 8000, "paths": ["/"]}],
+  "data": ["tickets"]
+}

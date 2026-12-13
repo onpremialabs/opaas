@@ -50,6 +50,26 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D95 — A live agent is decided on its way out, inside a containment
+
+**Status:** applied · **Extends:** D46, D50, D94 · **Affects:** `opaas sentinel contain`, `opaas.replica`, `opaas.sentinel.proxy`, `core.events.records`, [`openspec/changes/contain-live-agent/`](../openspec/changes/contain-live-agent/proposal.md)
+
+The sentinel's gate (D50) fronts one destination and sees what an agent chooses to send through it. An agent with another address walks around it.
+
+**What is decided.** The operator's agent runs in the replica's confinement (D94), with no way out but a gateway, for as long as `opaas sentinel contain` runs. Every request to its model and its tools is decided by the operator's structural policies before it leaves: forwarded, blocked, or held for a named person. What cannot be read as one action is undecidable, never compliant. A request is written into the log before it is forwarded and again with its outcome; if the first write fails, nothing is sent. Destinations are services of the compose file or addresses outside declared one by one, and only the named data volumes are writable and kept.
+
+**What is lost.**
+- **OPAAS is now in the path of a system in use.** When it stops, the agent stops.
+- **The operator does the packaging**, and what that costs someone who did not write the harness is still unmeasured: phase 1 asked to find out before going on, and the owner chose not to wait.
+- **The agent calls its tools over plain HTTP** by their declared names; one that insists on HTTPS cannot be contained.
+- **Forms, files and batches are held** while any policy is enforced, since a forbidden call could be inside one.
+- **Processes and files are confined, not judged.** Calls inside one container are not seen.
+- **Who acted is what the agent says** in its actor chain.
+- **Answers arrive whole**: a stream is read before it is passed on, and a held-open server-sent-events channel does not work.
+- **Connections the network refuses are not listed**: reading them would keep a trace growing for as long as the agent runs.
+- **Two log entries per action.** A raw reading of the file shows both.
+- **One containment at a time** on a host. The firewall covers IPv4.
+
 ## D94 — Real agents are audited in a disposable replica
 
 **Status:** applied · **Revises:** D68 (for replicas only) · **Affects:** `opaas replica`, `opaas.replica`, [`openspec/changes/archive/2026-12-13-sandbox-first-slice/`](../openspec/changes/archive/2026-12-13-sandbox-first-slice/proposal.md)

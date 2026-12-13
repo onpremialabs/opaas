@@ -6,7 +6,7 @@ HTTP tool server, including MCP over HTTP) and, for every request, writes one
 operational key, and checked against the operator's structural policies as it
 happens.
 
-**This puts OPAAS on the data path, which it never was before (D27).** The
+**This puts OPAAS on the data path, which it never was before (D46).** The
 boundary drawn here: in `observe` mode the proxy changes nothing in the
 traffic — same method, path, headers and bytes, both ways — and a policy
 violation is recorded and alerted, never acted on. `gate` mode is opt-in:
@@ -231,7 +231,9 @@ class SentinelProxy:
         self.faults = faults
         self.alert = alert
         self.name = name
-        self._client = httpx.Client(timeout=timeout_s, transport=transport)
+        # A containment's addresses are its own: an HTTP_PROXY of the host has no part in them.
+        self._client = httpx.Client(timeout=timeout_s, transport=transport,
+                                    trust_env=destinations is None)
         self._history: deque[dict[str, Any]] = deque(maxlen=history)
         self._failures: dict[tuple, bool] = {}
         self._last_failure_in_trace: dict[str, str] = {}
@@ -751,9 +753,14 @@ def _assemble_ollama(chunks: Sequence[dict[str, Any]]) -> dict[str, Any]:
 # ------------------------------------------------------------------- server
 
 
-def serve(proxy: SentinelProxy, host: str, port: int,
-          ready: Callable[[str], None] | None = None) -> None:
-    """Runs until interrupted. The handler only moves bytes; `handle` does the rest."""
+def make_server(proxy: SentinelProxy, host: str, port: int,
+                entry_hosts: frozenset[str] | None = None) -> ThreadingHTTPServer:
+    """A bound server whose handler only moves bytes; `handle` does the rest.
+
+    With `entry_hosts` it is the way in to a contained agent, and answers only
+    requests addressed to one of those names, so that a page open in a browser
+    cannot drive the agent through this port.
+    """
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -761,7 +768,16 @@ def serve(proxy: SentinelProxy, host: str, port: int,
         def _any(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else b""
-            result = proxy.handle(self.command, self.path, dict(self.headers.items()), body)
+            if entry_hosts is None:
+                result = proxy.handle(self.command, self.path, dict(self.headers.items()), body)
+            else:
+                origin = self.headers.get("Origin")
+                if self.headers.get("Host") not in entry_hosts or (
+                        origin and origin.split("//", 1)[-1] not in entry_hosts):
+                    self.send_error(403, "Not addressed to the contained agent")
+                    return
+                result = proxy.handle(self.command, self.path, dict(self.headers.items()), body,
+                                      entry=True)
             self.send_response(result.status)
             for key, value in result.headers:
                 self.send_header(key, value)
@@ -778,7 +794,13 @@ def serve(proxy: SentinelProxy, host: str, port: int,
         def log_message(self, *args: Any) -> None:
             return
 
-    server = ThreadingHTTPServer((host, port), Handler)
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def serve(proxy: SentinelProxy, host: str, port: int,
+          ready: Callable[[str], None] | None = None) -> None:
+    """Runs one server until interrupted."""
+    server = make_server(proxy, host, port)
     if ready:
         ready(f"http://{host}:{server.server_address[1]}")
     try:
