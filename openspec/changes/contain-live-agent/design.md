@@ -58,8 +58,12 @@ its tools cannot be contained this way.
 **The entry is a second relay, inwards.** A loopback port on the host passes to an
 entry port the gateway listens on only on the engine network, which the agent is
 not on. The gateway forwards it to the agent's port and records it, ungated: it is
-the person's request, not the agent's action. The firewall rules must then accept
-the replies of connections the host opened; this is the first thing to try.
+the person's request, not the agent's action. The replica's firewall rules drop
+the replies, so a containment adds one rule above them that accepts only packets
+answering a connection the host opened (`ESTABLISHED`, direction `REPLY`).
+Accepting anything `ESTABLISHED` was rejected: it kept alive a connection the
+gateway had opened before the rules were in place (`spike.md`). The replica keeps
+its two rules.
 
 **Data volumes are external.** They are created if missing and declared external
 in the compose file, so `docker compose down -v` does not remove them. A volume

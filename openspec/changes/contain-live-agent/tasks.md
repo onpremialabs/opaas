@@ -2,8 +2,8 @@
 
 ## 1. Feasibility: the entry and the single way out
 
-- [ ] 1.1 On real Docker with gVisor, reach a contained agent from a loopback port of the host with the firewall rules in place, and verify the agent cannot reach that entry
-- [ ] 1.2 Write down what had to change in the rules, and stop to revise the design if it could not be done
+- [x] 1.1 On real Docker with gVisor, reach a contained agent from a loopback port of the host with the firewall rules in place, and verify the agent cannot reach that entry
+- [x] 1.2 Write down what had to change in the rules, and stop to revise the design if it could not be done
 
 ## 2. The manifest and the confinement
 
