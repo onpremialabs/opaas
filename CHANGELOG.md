@@ -29,6 +29,17 @@ What it does not see is listed in the report and in the reference: calls over
 stdio or in process, names looked up, re-encoded canaries, and tasks that leave
 no state. The system audit does not read the new report into its matrix yet.
 
+### Added — a live agent contained (D95)
+
+`opaas sentinel contain <containment.json>` keeps an agent in use on gVisor with
+a gateway as its only way out, and blocks or holds what it sends by your
+policies before it leaves: its model and its tools, inside or outside. Each
+request is logged before it is forwarded and again with its outcome, and readers
+of a log count the pair as one action. `examples/containment-helpdesk/` is a
+working example. Who acted is the agent's own word, processes and files are
+confined rather than judged, and forms, files and batches are held while a
+policy is enforced.
+
 ### Fixed — three things read on the screen
 
 - A system audit with no scenarios of its own said templates "arrive in phase

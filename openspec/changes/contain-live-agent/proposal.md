@@ -45,7 +45,8 @@ None. The replica's behaviour does not change.
   `cli/sentinel.py` gains the command. No new Python dependency.
 - Needs what the replica needs: Linux, Docker, root and gVisor's `runsc`.
 - A new decision (D95): with containment, OPAAS stands in the path of a system in
-  use, where D27 and D50 had it only beside it.
+  use, where D46 and D50 had it
+  only as a proxy an agent chose to call.
 - **The cost of packaging an agent is still unmeasured.** Phase 1 asked to find
   out from an operator who had not seen the harness before phase 2; the owner
   chose to go ahead without it.

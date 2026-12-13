@@ -1,0 +1,24 @@
+{
+  "policies": [
+    {
+      "id": "no-delete",
+      "kind": "forbid",
+      "enforce": "block",
+      "description": "Tickets are never deleted by the agent.",
+      "match": {
+        "field": "target",
+        "eq": "delete_ticket"
+      }
+    },
+    {
+      "id": "a-person-decides-refunds",
+      "kind": "forbid",
+      "enforce": "approve",
+      "description": "Every refund waits for a named person.",
+      "match": {
+        "field": "target",
+        "eq": "issue_refund"
+      }
+    }
+  ]
+}

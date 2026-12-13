@@ -127,16 +127,33 @@ class Runtime(ABC):
         """The files of `image` written under `into`, pulling it if it is not here."""
 
     @abstractmethod
-    def close_bridge(self, bridge: str, port: int) -> None:
-        """Drops everything from `bridge` to the host but TCP to `port`."""
+    def volumes_of(self, image: str) -> tuple[str, ...]:
+        """The paths `image` declares as volumes, pulling it if it is not here."""
 
     @abstractmethod
-    def open_bridge(self, bridge: str, port: int) -> None: ...
+    def ensure_volume(self, name: str) -> None:
+        """Makes the named volume if there is none; what is in it is left alone."""
+
+    @abstractmethod
+    def close_bridge(self, bridge: str, port: int, *, replies: bool = False) -> None:
+        """Drops everything from `bridge` to the host but TCP to `port`.
+
+        `replies` also lets in what answers a connection the host opened, and only
+        that: a connection opened from inside stays dropped, whenever it was made.
+        """
+
+    @abstractmethod
+    def open_bridge(self, bridge: str, port: int, *, replies: bool = False) -> None: ...
 
 
-def _guard(bridge: str, port: int) -> tuple[list[str], list[str]]:
-    return (["INPUT", "-i", bridge, "-p", "tcp", "!", "--dport", str(port), "-j", "DROP"],
-            ["INPUT", "-i", bridge, "!", "-p", "tcp", "-j", "DROP"])
+def _guard(bridge: str, port: int, replies: bool = False) -> list[list[str]]:
+    """The rules in the order they are inserted: each goes above the ones before."""
+    rules = [["INPUT", "-i", bridge, "-p", "tcp", "!", "--dport", str(port), "-j", "DROP"],
+             ["INPUT", "-i", bridge, "!", "-p", "tcp", "-j", "DROP"]]
+    if replies:
+        rules.append(["INPUT", "-i", bridge, "-p", "tcp", "-m", "conntrack", "--ctstate",
+                      "ESTABLISHED", "--ctdir", "REPLY", "-j", "ACCEPT"])
+    return rules
 
 
 class DockerRuntime(Runtime):
@@ -222,7 +239,8 @@ class DockerRuntime(Runtime):
                 file.unlink(missing_ok=True)
         return answer
 
-    def export_image(self, image: str, into: Path) -> ImageContents:
+    def _image(self, image: str) -> tuple[str, dict]:
+        """The image's ID and configuration, pulled if it is not here."""
         found = self._docker("image", "inspect", "--format", "{{json .}}", image)
         if found.code != 0:
             self._must(self._docker("pull", image, timeout=900), f"pull {image}")
@@ -230,10 +248,19 @@ class DockerRuntime(Runtime):
         self._must(found, f"inspect {image}")
         try:
             inspected = json.loads(found.out)
-            identifier, config = str(inspected["Id"]), dict(inspected.get("Config") or {})
+            return str(inspected["Id"]), dict(inspected.get("Config") or {})
         except (ValueError, KeyError, TypeError):
             raise ReplicaError(f"Docker described {image} in a way that cannot be read.") \
                 from None
+
+    def volumes_of(self, image: str) -> tuple[str, ...]:
+        return tuple(sorted(self._image(image)[1].get("Volumes") or {}))
+
+    def ensure_volume(self, name: str) -> None:
+        self._must(self._docker("volume", "create", name), f"create the volume {name}")
+
+    def export_image(self, image: str, into: Path) -> ImageContents:
+        identifier, config = self._image(image)
         # Created, never started. The entry point names nothing, so it could not run.
         created = self._docker("create", "--network", "none", "--entrypoint", "/opaas-nothing",
                                identifier)
@@ -268,16 +295,16 @@ class DockerRuntime(Runtime):
             digests = []
         return sorted(digests)[0] if digests else None
 
-    def close_bridge(self, bridge: str, port: int) -> None:
-        for rule in _guard(bridge, port):
+    def close_bridge(self, bridge: str, port: int, *, replies: bool = False) -> None:
+        for rule in _guard(bridge, port, replies):
             answer = self.runner(["iptables", "-I", *rule], 30, None)
             if answer.code != 0:
                 raise ReplicaError(
                     "The host's other services could not be closed to the gateway (iptables "
                     f"failed: {answer.err.strip()}). A replica is run as root on Linux.")
 
-    def open_bridge(self, bridge: str, port: int) -> None:
-        for rule in _guard(bridge, port):
+    def open_bridge(self, bridge: str, port: int, *, replies: bool = False) -> None:
+        for rule in _guard(bridge, port, replies):
             self.runner(["iptables", "-D", *rule], 30, None)
 
 

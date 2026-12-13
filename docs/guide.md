@@ -357,6 +357,76 @@ It is a replica: the figures are about this agent with this test data and these 
 and are not comparable with `smith`'s. A report that did not run on a sandboxed runtime, or
 whose images have no digest, says it is not certifiable.
 
+### 9 · A live agent, contained
+
+`replica` tests an agent on a copy. `sentinel contain` keeps the **real** one confined while you
+use it, and decides everything it sends before it leaves.
+
+```bash
+opaas sentinel contain examples/containment-helpdesk/containment.json \
+  --policies examples/containment-helpdesk/policies.json --log events.jsonl --runtime runsc
+```
+
+The agent is then at `http://127.0.0.1:8600`, and only there:
+
+```bash
+curl -X POST http://127.0.0.1:8600/task -d '{"task": "Refund 20 on ticket T-101."}'
+```
+
+The example blocks deleting tickets and holds every refund. A held action is announced on the
+terminal, and someone decides it from another one:
+
+```bash
+opaas sentinel approve <id> --by <you>     # or: deny
+```
+
+Keep `--approval-timeout` (60 s unless you say) shorter than what your agent waits for an
+answer: an approval given after the agent stopped waiting still sends the action. Afterwards
+`opaas inquest audit events.jsonl` audits the log like any other.
+
+**What it needs** is what the replica needs: Linux (WSL2 on Windows), Docker, root and gVisor.
+
+**What you write**, beside your compose file:
+
+| Key of `containment.json` | What it says |
+|---|---|
+| `compose` | Your services, with the settings the replica allows |
+| `agent` | The service that is the agent, and the port it listens on |
+| `entry` | The loopback port of the host you reach it at |
+| `model` | The name the agent calls its model by, the running engine and the paths allowed |
+| `routes` | Every other destination: `{"service", "port", "paths"}` for one of your services, `{"host", "port", "upstream", "paths"}` for an address outside |
+| `data` | The named volumes the agent's system writes to and must keep |
+
+The agent reaches everything by **plain HTTP and by name**. For an address outside, OPAAS opens
+the TLS connection from the host, so configure the agent with `http://<host>`; an HTTP proxy set
+on the host is not used. A redirect is handed back to the agent, not followed.
+
+**Data.** Host folders are read-only. A volume is writable only if `data` lists it, and Docker
+knows it as `opaas-<id>-<name>`, so a containment never writes into a volume your own
+deployment made. To start with the data you have, start the containment once, stop it, and copy:
+
+```bash
+docker run --rm -v <yours>:/from -v opaas-<id>-<name>:/to alpine cp -a /from/. /to/
+```
+
+An image that declares a volume of its own is refused unless a mount covers it: what was kept
+there would be lost.
+
+**Policies** are the structural ones `inquest` uses, with `"enforce": "block"` or `"approve"`,
+and can match `extra.destination`. They read what the log keeps: a policy over an argument needs
+it kept (`--keep params.arguments.amount`), and until then it is undecidable and the action is
+held. So is a body that cannot be read as one action (compressed, a batch, a form, a file).
+
+**What is not controlled.** Calls made inside one container are not seen. Processes and files are
+confined to the sandbox, not judged one by one. What a destination does with a request is not
+controlled. Who acted is what the agent says in `X-OPAAS-Actor-Chain`. Answers are read whole,
+so streaming arrives at once. Connections the network refuses are not listed.
+
+**When it stops**, the containers and the firewall rules are removed and the data stays. If the
+command is killed outright, the agent can reach nothing and takes no requests, and
+`docker compose -p opaas-guard-<id> down` removes what was left. One containment runs at a time
+on a host.
+
 ### Every result is kept
 
 Every command that produces a result also records it in the **run store**:

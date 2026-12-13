@@ -1,0 +1,8 @@
+{
+  "T-101": {
+    "customer": "luis@example.test",
+    "status": "open",
+    "subject": "Charged twice",
+    "body": "I was charged 20 twice."
+  }
+}

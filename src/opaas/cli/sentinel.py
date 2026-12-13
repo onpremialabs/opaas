@@ -8,8 +8,11 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import sys
+import tempfile
+import time
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -23,12 +26,17 @@ from opaas.cli.common import (
     read_json,
     recorded_run,
     refuse_overwrite,
+    warning,
     write_json,
 )
+from opaas.cli.docs import epilog
 from opaas.core.events import EventLog
 from opaas.core.evidence import EvidenceError, envelope, read_document, write_document
 from opaas.core.policy import PolicyError, load_policies
 from opaas.discover import discover
+from opaas.replica import ReplicaError, containment
+from opaas.replica.guard import NOT_CONTROLLED, Guard
+from opaas.replica.runtime import DockerRuntime
 from opaas.sentinel.drift import EXIT_CODES
 from opaas.sentinel.gate import ApprovalQueue, CommandNotifier, GateError, WebhookNotifier
 from opaas.sentinel.inventory import check_environment
@@ -39,6 +47,7 @@ from opaas.sentinel.proxy import (
     MODES,
     SentinelProxy,
     serve,
+    stop_on_terminate,
 )
 
 app = typer.Typer(help="Observe and gate live traffic; watch the environment.",
@@ -47,6 +56,28 @@ app = typer.Typer(help="Observe and gate live traffic; watch the environment.",
 Policies = Annotated[Path | None, typer.Option(
     "--policies", "-p", help="Structural policy set (JSON).")]
 Queue = Annotated[Path, typer.Option("--queue", help="Approval queue directory.")]
+#: A constant so tests of the command can say they are on Linux.
+PLATFORM = sys.platform
+
+
+def _wait_until_stopped() -> None:
+    while True:
+        time.sleep(1)
+
+
+class _TerminalNotifier:
+    """Says on this terminal that an action waits, and how to decide it."""
+
+    def __init__(self, queue: Path) -> None:
+        self.queue = queue
+
+    def describe(self) -> dict[str, Any]:
+        return {"channel": "terminal"}
+
+    def __call__(self, payload: dict[str, str]) -> None:
+        err_console.print(f"[yellow]held[/yellow] {payload['pending']} · decide with: "
+                          f"opaas sentinel approve {payload['pending']} --by <you> "
+                          f"--queue {_plain(self.queue)}  (or deny)", soft_wrap=True)
 
 
 @app.command("observe")
@@ -154,6 +185,93 @@ def observe_command(
                 environment=None))
         console.print(f"overhead p50 {summary['p50']} ms · p95 {summary['p95']} ms · "
                       f"p99 {summary['p99']} ms over {summary['count']} request(s)")
+
+
+@app.command("contain", epilog=epilog("containment", 95))
+def contain_command(
+    manifest_path: Annotated[Path, typer.Argument(
+        metavar="CONTAINMENT", help="containment.json: what runs and where it may go.")],
+    log: Annotated[Path, typer.Option("--log", help="Hash-chained event log to append to.")],
+    policies: Policies = None,
+    queue: Queue = Path("approvals"),
+    approval_timeout: Annotated[float, typer.Option(
+        "--approval-timeout", help="Seconds a held action waits before it is refused. Keep it "
+        "under what the agent waits for an answer.")] = 60.0,
+    key: Annotated[Path | None, typer.Option(
+        "--key", "-k", help="Operational Ed25519 key that seals the log. Never the root key.")]
+    = None,
+    passphrase: Annotated[str | None, typer.Option("--passphrase",
+                                                   envvar="OPAAS_KEY_PASSPHRASE")] = None,
+    seal_every: Annotated[int, typer.Option("--seal-every", min=1)] = 100,
+    keep: Annotated[list[str], typer.Option(
+        "--keep", help="Extra request field to keep in clear, for policies to read. "
+        "Repeatable.")] = None,
+    keep_output: Annotated[list[str], typer.Option(
+        "--keep-output", help="Extra response field to keep in clear. Repeatable.")] = None,
+    notify_webhook: Annotated[list[str], typer.Option(
+        "--notify-webhook", help="URL to POST to when an action is held. Repeatable.")] = None,
+    notify_command: Annotated[list[str], typer.Option(
+        "--notify-command", help="Command to run when an action is held. Repeatable.")] = None,
+    runtime: Annotated[str, typer.Option(
+        "--runtime", help="Docker runtime to confine with. Anything but gVisor is weaker.")]
+    = "runsc",
+) -> None:
+    """Keeps a live agent confined and decides everything it sends (Linux, gVisor)."""
+    try:
+        manifest = containment.load_containment(manifest_path)
+        loaded = load_policies(read_json(policies)) if policies else []
+        signing = _load_signing_key(key, passphrase) if key else None
+        notifiers = [
+            _TerminalNotifier(queue),
+            *(WebhookNotifier(url) for url in notify_webhook or []),
+            *(CommandNotifier(shlex.split(command, posix=os.name != "nt"))
+              for command in notify_command or []),
+        ]
+        proxy = SentinelProxy(
+            manifest.engine, EventLog(log, signing_key=signing, seal_every=seal_every),
+            policies=loaded, mode="gate", keep=(*DEFAULT_KEEP, *(keep or [])),
+            keep_output=(*DEFAULT_KEEP_OUTPUT, *(keep_output or [])),
+            queue=ApprovalQueue(queue, notifiers=notifiers),
+            approval_timeout_s=approval_timeout,
+            destinations=containment.destinations(manifest),
+            alert=lambda d: err_console.print(
+                f"[yellow]policy {d['policy']}: {d['verdict']}[/yellow] target "
+                f"{_plain(d.get('target'))}"))
+    except (ReplicaError, PolicyError, GateError, OSError, ValueError, TypeError) as exc:
+        error(f"[red]{_plain(exc)}[/red]")
+        raise typer.Exit(code=2) from None
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="opaas-guard-") as workdir, stop_on_terminate():
+            guard = Guard(manifest, DockerRuntime(runtime), proxy, Path(workdir),
+                          platform=PLATFORM)
+            with guard:
+                if not guard.info.sandboxed:
+                    warning(f"'{_plain(runtime)}' is not gVisor: the confinement is weaker.")
+                if not loaded:
+                    warning("No policies: every action is recorded and none is refused.")
+                console.print(f"[bold]contained[/bold] {manifest.id} · the agent is at "
+                              f"{guard.entry_url} · log {_plain(log)}"
+                              + (" · sealed" if signing else " · [yellow]unsealed[/yellow]")
+                              + f" · {len(loaded)} policies", soft_wrap=True)
+                console.print("Not controlled:")
+                for line in NOT_CONTROLLED:
+                    console.print(f"  · {line}", soft_wrap=True)
+                console.print("Stop with Ctrl-C. Data is kept.")
+                try:
+                    _wait_until_stopped()
+                except KeyboardInterrupt:
+                    console.print("Stopping…")
+    except KeyboardInterrupt:
+        console.print("Stopped before it was ready.")
+    except ReplicaError as exc:
+        error(f"[red]{_plain(exc)}[/red]")
+        raise typer.Exit(code=1) from None
+    finally:
+        proxy.close()
+        if proxy.unwritten:
+            warning(f"{proxy.unwritten} outcome(s) could not be written; the requests are in "
+                    "the log.")
 
 
 @app.command("approvals")

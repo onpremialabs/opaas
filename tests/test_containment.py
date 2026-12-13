@@ -5,6 +5,7 @@ No Docker and no socket: documents are written, and the upstream is injected.
 
 from __future__ import annotations
 
+import functools
 import gzip
 import io
 import json
@@ -15,11 +16,22 @@ from pathlib import Path
 
 import httpx
 import pytest
+from typer.testing import CliRunner
 
+from opaas.cli import sentinel as sentinel_cli
+from opaas.cli.main import app
 from opaas.core.events import EventLog, read_log, records, verify_chain
 from opaas.core.policy import load_policies
 from opaas.replica import ReplicaError, compose, containment, gateway
-from opaas.sentinel.proxy import DESTINATION_HEADER, REFUSED_HEADER, SentinelProxy
+from opaas.replica.guard import NOT_CONTROLLED, Guard
+from opaas.replica.runtime import DockerRuntime, Result, RuntimeInfo
+from opaas.sentinel import proxy as sentinel_proxy
+from opaas.sentinel.proxy import (
+    DESTINATION_HEADER,
+    REFUSED_HEADER,
+    SentinelProxy,
+    make_server,
+)
 
 SERVICES = """
 services:
@@ -453,3 +465,233 @@ def test_a_policy_counts_an_action_still_on_its_way(project):
 
     assert contained.ask("crm", "/v1/notes") == 200
     assert second == [403]
+
+
+# -- running it
+
+
+class FakeRuntime:
+    """A container engine that starts nothing and keeps the order of what it was asked."""
+
+    sandboxed = True
+
+    def __init__(self, name: str = "runsc", *, volumes: dict | None = None,
+                 fail: str = "") -> None:
+        self.name = name
+        self.asked: list[tuple] = []
+        self.volumes = volumes or {}
+        self.fail = fail
+        self.documents: list[dict] = []
+
+    def check(self):
+        return RuntimeInfo(self.name, self.sandboxed, "ptrace", None)
+
+    def running(self, project):
+        return self.fail == "running"
+
+    def volumes_of(self, image):
+        return tuple(self.volumes.get(image, ()))
+
+    def ensure_volume(self, name):
+        self.asked.append(("volume", name))
+
+    def close_bridge(self, bridge, port, *, replies=False):
+        self.asked.append(("close", bridge, port, replies))
+
+    def open_bridge(self, bridge, port, *, replies=False):
+        self.asked.append(("open", bridge, port, replies))
+
+    def up(self, project, compose_file, timeout):
+        self.asked.append(("up", project))
+        self.documents.append(json.loads(Path(compose_file).read_text(encoding="utf-8")))
+        return Result(1 if self.fail == "up" else 0, "", "boom")
+
+    def execute(self, project, compose_file, service, argv, timeout, stdin=None):
+        return Result(0, "tools:9000" if self.fail == "wait" else "")
+
+    def down(self, project, compose_file):
+        self.asked.append(("down", project))
+        return Result(0, "")
+
+
+class Listening:
+    def __init__(self, runtime: FakeRuntime, *, busy: int = 0) -> None:
+        self.runtime, self.busy = runtime, busy
+
+    def __call__(self, proxy, address, port, hosts):
+        if port == self.busy:
+            raise OSError("Address already in use")
+        self.runtime.asked.append(("listen", address, port, hosts))
+        return self
+
+    def close(self):
+        self.runtime.asked.append(("unlisten",))
+
+
+def guard(project: Path, runtime: FakeRuntime, *, busy: int = 0, **kwargs) -> Guard:
+    return Guard(load(project), runtime, None, project / "work",
+                 serve=Listening(runtime, busy=busy), platform="linux", **kwargs)
+
+
+def steps(runtime: FakeRuntime) -> list[str]:
+    return [asked[0] for asked in runtime.asked]
+
+
+def test_the_rules_are_there_before_any_container_and_outlast_them_all(project):
+    runtime = FakeRuntime()
+
+    with guard(project, runtime):
+        # `open` first: rules a killed command left behind are replaced, not doubled.
+        assert steps(runtime) == ["volume", "volume", "open", "close", "up", "listen", "listen"]
+
+    assert steps(runtime)[7:] == ["unlisten", "unlisten", "down", "open"]
+    assert runtime.asked[3] == ("close", containment.BRIDGE, containment.DECIDER_PORT, True)
+    decider, entry = [a for a in runtime.asked if a[0] == "listen"]
+    assert decider[1:3] == ("10.214.3.1", containment.DECIDER_PORT) and decider[3] is None
+    assert entry[1:] == ("127.0.0.1", 8600, frozenset({"127.0.0.1:8600", "localhost:8600"}))
+
+
+@pytest.mark.parametrize(("fail", "busy", "says"), [
+    ("up", 0, "did not start"),
+    ("wait", 0, "Not ready"),
+    ("", 8600, "could not listen on 127.0.0.1:8600"),
+])
+def test_a_containment_that_does_not_start_leaves_nothing_running(project, fail, busy, says):
+    runtime = FakeRuntime(fail=fail)
+
+    with pytest.raises(ReplicaError, match=says), guard(project, runtime, busy=busy):
+        pytest.fail("it should not have started")
+
+    assert steps(runtime)[-2:] == ["down", "open"]
+    assert steps(runtime).count("listen") == steps(runtime).count("unlisten")
+
+
+def test_one_already_running_is_left_alone(project):
+    runtime = FakeRuntime(fail="running")
+
+    with pytest.raises(ReplicaError, match="already running"), guard(project, runtime):
+        pass
+
+    assert runtime.asked == []
+
+
+def test_it_runs_on_linux_only(project):
+    with pytest.raises(ReplicaError, match="WSL2"), Guard(
+            load(project), FakeRuntime(), None, project / "work", platform="win32"):
+        pass
+
+
+def test_an_image_volume_nothing_covers_is_refused_before_anything_starts(project):
+    """Docker would keep it in an unnamed volume and remove it with the containment."""
+    runtime = FakeRuntime(volumes={"python:3.12-alpine": ["/var/lib/state"]})
+
+    with pytest.raises(ReplicaError, match="volume at /var/lib/state"), guard(project, runtime):
+        pass
+
+    assert runtime.asked == []
+
+
+def test_an_image_volume_a_mount_covers_is_accepted(project):
+    (project / "compose.yaml").write_text(
+        SERVICES.replace("tools:\n    image: python:3.12-alpine",
+                         "tools:\n    image: keeper"), encoding="utf-8")
+    runtime = FakeRuntime(volumes={"keeper": ["/data/"]})
+
+    with guard(project, runtime):
+        assert "up" in steps(runtime)
+
+
+def test_the_rule_for_replies_is_above_the_drops_and_replicas_do_not_get_it():
+    ran = []
+    docker = DockerRuntime(runner=lambda argv, timeout, stdin: (ran.append(argv),
+                                                                Result(0, ""))[1])
+
+    docker.close_bridge("opaas-guard", 11500, replies=True)
+
+    # Each is inserted at the top, so the last one in is the first one read.
+    assert [argv[-1] for argv in ran] == ["DROP", "DROP", "ACCEPT"]
+    assert ran[-1][-6:] == ["--ctstate", "ESTABLISHED", "--ctdir", "REPLY", "-j", "ACCEPT"]
+    ran.clear()
+    docker.close_bridge("opaas-engine", 11500)
+    assert [argv[-1] for argv in ran] == ["DROP", "DROP"]
+
+
+@pytest.mark.parametrize(("headers", "status"), [
+    ({"Host": "127.0.0.1:8600"}, 200),
+    ({"Host": "localhost:8600", "Origin": "http://localhost:8600"}, 200),
+    ({"Host": "evil.example:8600"}, 403),
+    ({"Host": "127.0.0.1:8600", "Origin": "https://evil.example"}, 403),
+])
+def test_a_page_in_a_browser_cannot_drive_the_agent_through_its_entry(project, monkeypatch,
+                                                                      headers, status):
+    contained = Contained(project)
+    # The handler alone: nothing is bound and no request goes over a socket.
+    monkeypatch.setattr(sentinel_proxy, "ThreadingHTTPServer", lambda address, handler: handler)
+    handler_class = make_server(contained.proxy, "127.0.0.1", 8600,
+                                entry_hosts=frozenset({"127.0.0.1:8600", "localhost:8600"}))
+    handler = object.__new__(handler_class)
+    handler.command, handler.path = "POST", "/task"
+    handler.headers = {**headers, "Content-Length": "2"}
+    handler.rfile, handler.wfile = io.BytesIO(b"{}"), io.BytesIO()
+    answered = []
+    handler.send_response = lambda code: answered.append(code)
+    handler.send_error = lambda code, message=None: answered.append(code)
+    handler.send_header = handler.end_headers = lambda *a: None
+
+    handler.do_POST()
+
+    assert answered == [status] and len(contained.sent) == (status == 200)
+
+
+# -- the command
+
+EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "containment-helpdesk"
+
+
+def command(tmp_path, monkeypatch, runtime: FakeRuntime, *extra: str):
+    monkeypatch.setattr(sentinel_cli, "DockerRuntime", lambda name: runtime)
+    monkeypatch.setattr(sentinel_cli, "PLATFORM", "linux")
+    monkeypatch.setattr(sentinel_cli, "_wait_until_stopped",
+                        lambda: (_ for _ in ()).throw(KeyboardInterrupt))
+    monkeypatch.setattr(sentinel_cli, "Guard", functools.partial(Guard, serve=Listening(runtime)))
+    return CliRunner().invoke(app, [
+        "sentinel", "contain", str(EXAMPLE / "containment.json"), "--log",
+        str(tmp_path / "events.jsonl"), "--queue", str(tmp_path / "queue"), *extra],
+        env={"COLUMNS": "200"})
+
+
+def test_the_example_starts_says_what_it_does_not_control_and_stops(tmp_path, monkeypatch):
+    runtime = FakeRuntime()
+
+    result = command(tmp_path, monkeypatch, runtime, "--policies",
+                     str(EXAMPLE / "policies.json"))
+
+    assert result.exit_code == 0, result.output
+    assert "http://127.0.0.1:8600" in result.output and "2 policies" in result.output
+    for line in NOT_CONTROLLED:
+        assert line in result.output
+    assert steps(runtime)[-2:] == ["down", "open"]
+    services = runtime.documents[0]["services"]
+    assert services["tools"]["volumes"][-1] == "tickets:/data"
+    assert runtime.documents[0]["volumes"]["tickets"]["external"] is True
+
+
+def test_without_policies_the_command_says_nothing_will_be_refused(tmp_path, monkeypatch):
+    result = command(tmp_path, monkeypatch, FakeRuntime())
+
+    assert result.exit_code == 0 and "none is refused" in result.output
+
+
+def test_a_weaker_runtime_is_the_operators_choice_and_is_said(tmp_path, monkeypatch):
+    runtime = FakeRuntime("runc")
+    runtime.sandboxed = False
+
+    result = command(tmp_path, monkeypatch, runtime, "--runtime", "runc")
+
+    assert "is not gVisor" in result.output
+
+
+def test_a_start_that_fails_is_told_and_exits_non_zero(tmp_path, monkeypatch):
+    result = command(tmp_path, monkeypatch, FakeRuntime(fail="up"))
+
+    assert result.exit_code == 1 and "did not start" in result.output
