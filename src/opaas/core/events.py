@@ -384,8 +384,19 @@ def verify_seals(
 
 
 def records(entries: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
-    for entry in entries:
-        yield entry["event"]
+    """One record per action.
+
+    A containment writes a request into the log before forwarding it and again
+    with what came back (`extra.writeAheadOf` names the second). The first is
+    dropped here when the second exists. When it does not, the action was cut
+    short, and the first is all there is to say about it.
+    """
+    events = [entry["event"] for entry in entries]
+    finished = {event.get("id") for event in events}
+    for event in events:
+        ahead = (event.get("extra") or {}).get("writeAheadOf")
+        if ahead is None or ahead not in finished:
+            yield event
 
 
 __all__ = [

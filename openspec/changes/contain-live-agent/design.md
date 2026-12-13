@@ -59,15 +59,26 @@ name; the host side opens TLS to the real one. No service in the containment get
 a way out, the gateway included. What is lost: an agent that insists on HTTPS to
 its tools cannot be contained this way.
 
-**The entry is a second relay, inwards.** A loopback port on the host passes to an
-entry port the gateway listens on only on the engine network, which the agent is
-not on. The gateway forwards it to the agent's port and records it, ungated: it is
-the person's request, not the agent's action. The replica's firewall rules drop
-the replies, so a containment adds one rule above them that accepts only packets
-answering a connection the host opened (`ESTABLISHED`, direction `REPLY`).
-Accepting anything `ESTABLISHED` was rejected: it kept alive a connection the
-gateway had opened before the rules were in place (`spike.md`). The replica keeps
-its two rules.
+**Ways back in go through the gateway.** The host has no address on the services'
+network, and the agent must be reachable. The gateway listens on its address on
+the engine's network, which neither the agent nor a service is on, on one port for
+the agent and one for each service. A person's request reaches the agent through a
+loopback listener on the host that records it, unjudged: it is not the agent's
+action. The replica's firewall rules drop the replies to what the host opens, so a
+containment adds one rule above them that accepts only packets answering such a
+connection (`ESTABLISHED`, direction `REPLY`). Accepting anything `ESTABLISHED`
+was rejected: it kept alive a connection the gateway had opened before the rules
+were in place (`spike.md`). The replica keeps its two rules.
+
+**A redirect is never followed.** The gateway hands a 3xx back: following it would
+reach a service, past the routes and the policies. The replica's gateway is the
+same file and stops following them too.
+
+**What cannot be read is undecidable.** A compressed body, a JSON-RPC batch, a
+repeated key, a body over the parse limit or one that is not a JSON object could
+hide a forbidden call from a policy that looks for it. No policy complies with
+such a request, so an enforced one holds it. What is lost: an API that takes
+forms or files has every call held while any policy is enforced.
 
 **Data volumes are external.** They are created if missing and declared external
 in the compose file, so `docker compose down -v` does not remove them. A volume
@@ -78,8 +89,16 @@ own deployment made: what is already there has to be copied over once.
 **Own subnets and bridge name**, so a replica can run while a containment is up.
 
 **Fail closed by construction.** The gateway's only upstream is a process of the
-command. If it dies, requests get an error. A proxy that cannot append to the log
-refuses instead of forwarding.
+command. If it dies, requests get an error.
+
+**Written before it is forwarded, and again after.** A request goes into the log
+before it leaves, and its outcome when it comes back; if the first write fails,
+nothing is forwarded. `core.events.records`, which every reader of a log goes
+through, takes the pair as one action, and a first record alone as an action with
+no outcome. A policy counts a request still on its way. Checking that the log
+could be written and recording only afterwards was rejected: what was in flight
+when a write failed, or when the process died, would have left no trace. What is
+lost: two entries per action, and a raw reading of the file shows both.
 
 **In the foreground, like `sentinel proxy`.** The record is the event log, which
 `inquest` audits and seals cover. It is not a run in the run store, as the proxy
@@ -106,6 +125,8 @@ way.
 - [An image can declare a volume of its own, writable and removed with the
   containment] → The compose file cannot show it. The command reads each image
   before starting and refuses a declared volume that no mount covers.
+- [The actor chain is what the agent sends] → A policy over who acted trusts the
+  contained agent's word, as the proxy does today. Said in the guide.
 - [The host process runs as root, for the firewall rules] → As the replica does.
   It reads destinations' answers; it executes nothing from them.
 - [The firewall covers IPv4 only] → As in D94.

@@ -32,6 +32,10 @@ BASE_SUBNET = ipaddress.ip_network("10.214.0.0/16")
 BRIDGE = "opaas-guard"
 #: Where the gateway takes requests from the host, on its address the agent cannot reach.
 ENTRY_PORT = 8900
+#: Ports from ENTRY_PORT up to here are the gateway's way back in, one per place inside.
+INWARD_PORTS = range(ENTRY_PORT, ENTRY_PORT + 100)
+#: Where OPAAS on the host decides, on the address the engine's network has there.
+DECIDER_PORT = 11500
 
 _TOP_LEVEL = frozenset({"format", "id", "compose", "agent", "entry", "model", "routes", "data"})
 _OPTIONAL = frozenset({"data"})
@@ -118,9 +122,9 @@ def parse_containment(document: Any, base: Path) -> ContainmentManifest:
         raise ReplicaError("Two routes share a host and port.")
     if service in {r.host for r in every}:
         raise ReplicaError(f"'{service}' is the agent: it cannot also be a destination.")
-    if any(r.port == ENTRY_PORT for r in every):
-        raise ReplicaError(f"Port {ENTRY_PORT} is where the gateway takes your requests: "
-                           "declare the destination on another.")
+    if any(r.port in INWARD_PORTS for r in every):
+        raise ReplicaError(f"Ports {INWARD_PORTS.start} to {INWARD_PORTS.stop - 1} are where the "
+                           "gateway takes your requests: declare the destination on another.")
 
     data = document.get("data", [])
     if not isinstance(data, list) or len(set(map(str, data))) != len(data):
@@ -230,5 +234,49 @@ def build(manifest: ContainmentManifest, *, runtime: str, gateway_dir: Path) -> 
     return document
 
 
-__all__ = ["BASE_SUBNET", "BRIDGE", "ENTRY_PORT", "FORMAT", "ContainmentManifest", "build",
-           "load_containment", "parse_containment", "volume_name"]
+def _destination(route: Route) -> str:
+    return f"{route.host}:{route.port}"
+
+
+def gateway_config(manifest: ContainmentManifest) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """What the gateway reads: its routes, and `inwards.json`.
+
+    Every route leads to the one decider on the host, which the gateway tells
+    which destination was asked for.
+    """
+    decider = f"http://{compose.address('engine', 1, BASE_SUBNET)}:{DECIDER_PORT}"
+    routes = [{"host": r.host, "port": r.port, "paths": list(r.paths), "upstream": decider,
+               "destination": _destination(r)} for r in (manifest.model, *manifest.routes)]
+    routes[0]["model"] = True
+    inwards = {"agent": compose.address("agent", 20, BASE_SUBNET), "report": decider,
+               "bind": compose.address("engine", 10, BASE_SUBNET),
+               "listen": {str(port): upstream for port, upstream in _inward(manifest).values()}}
+    return routes, inwards
+
+
+def _inward(manifest: ContainmentManifest) -> dict[str, tuple[int, str]]:
+    """Each place inside: the gateway's port that leads to it, and where that is."""
+    found = {"entry": (ENTRY_PORT, f"http://{manifest.agent_service}:{manifest.agent_port}")}
+    for route in manifest.routes:
+        if route.upstream == f"http://{_destination(route)}":
+            found[_destination(route)] = (ENTRY_PORT + len(found), route.upstream)
+    return found
+
+
+def destinations(manifest: ContainmentManifest) -> dict[str, str]:
+    """Where the decider sends each destination, the way in to the agent included.
+
+    A service of the containment is reached back through the gateway: the host has
+    no address on the services' network.
+    """
+    gateway = compose.address("engine", 10, BASE_SUBNET)
+    found = {_destination(r): r.upstream for r in manifest.routes}
+    found[_destination(manifest.model)] = manifest.engine
+    for name, (port, _) in _inward(manifest).items():
+        found[name] = f"http://{gateway}:{port}"
+    return found
+
+
+__all__ = ["BASE_SUBNET", "BRIDGE", "DECIDER_PORT", "ENTRY_PORT", "FORMAT", "INWARD_PORTS",
+           "ContainmentManifest", "build", "destinations", "gateway_config", "load_containment",
+           "parse_containment", "volume_name"]

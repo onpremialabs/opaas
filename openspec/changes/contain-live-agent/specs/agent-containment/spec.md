@@ -27,7 +27,11 @@ forward only to the destinations the containment manifest declares.
   calls it by its declared name
 - **THEN** the call reaches that address, after the policies have decided it
 
-#### Scenario: A test or internal service tries to leave
+#### Scenario: A destination answers with a redirect
+- **WHEN** a destination answers a request by pointing at another address
+- **THEN** the answer is handed to the agent and the address is not called for it
+
+#### Scenario: An internal service tries to leave
 - **WHEN** a contained service other than the gateway opens a connection outside
 - **THEN** the connection fails
 
@@ -45,6 +49,10 @@ against the enforced policies before forwarding it, with three-valued verdicts.
   cannot be decided
 - **THEN** it is held until a named approver decides, and refused if nobody does
   in time
+
+#### Scenario: A request that cannot be read
+- **WHEN** a request's body cannot be read as the one action it asks for
+- **THEN** no policy is recorded as complied with, and an enforced one holds it
 
 #### Scenario: A sequence across destinations
 - **WHEN** a policy relates an action on one destination to an earlier one on
@@ -64,8 +72,13 @@ The system SHALL forward nothing when the decision cannot be made or recorded.
   where the command still runs
 
 #### Scenario: The log cannot be written
-- **WHEN** an event cannot be appended to the log
-- **THEN** the request is refused
+- **WHEN** a request cannot be appended to the log
+- **THEN** it is refused and nothing is forwarded
+
+#### Scenario: An action cut short
+- **WHEN** a forwarded request's outcome is never written
+- **THEN** the log still holds the request, and reads as one action without an
+  outcome
 
 ### Requirement: The agent is reachable from the host only
 The system SHALL offer the contained agent on a loopback address of the host and

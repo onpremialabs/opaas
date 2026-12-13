@@ -22,7 +22,8 @@ Docker, root and `runsc`. `examples/replica-helpdesk/` is a working example.
 The agent cannot read its test by accident: a route that reaches a state probe is
 refused, and its image, declared volumes, mounts and environment are searched for
 copies of the scenarios, the manifest, the compose file and the canaries before
-anything runs. Altered or compressed copies are not detected.
+anything runs. Altered or compressed copies are not detected. The gateway hands a
+redirect back instead of following it to an address no route declares.
 
 What it does not see is listed in the report and in the reference: calls over
 stdio or in process, names looked up, re-encoded canaries, and tasks that leave
