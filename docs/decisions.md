@@ -52,7 +52,7 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ## D94 — Real agents are audited in a disposable replica
 
-**Status:** applied · **Revises:** D68 (for replicas only) · **Affects:** `opaas replica`, `opaas.replica`, [`openspec/changes/sandbox-first-slice/`](../openspec/changes/sandbox-first-slice/proposal.md)
+**Status:** applied · **Revises:** D68 (for replicas only) · **Affects:** `opaas replica`, `opaas.replica`, [`openspec/changes/archive/2026-12-13-sandbox-first-slice/`](../openspec/changes/archive/2026-12-13-sandbox-first-slice/proposal.md)
 
 `smith` measures an agent against OPAAS's mock tools. What the deployed harness and tools actually do is not measured, and D68 rightly forbids aiming scenarios at real ones.
 
