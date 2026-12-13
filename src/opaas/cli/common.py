@@ -454,7 +454,8 @@ def recorded_run(ctx: typer.Context, kind: str, *,
 
 
 #: Kinds that audit something, and get the meerkats' company while they run.
-_AUDIT_KINDS = frozenset({"bench", "smith", "audit", "swarm", "inquest", "sentinel"})
+_AUDIT_KINDS = frozenset({"bench", "smith", "audit", "swarm", "inquest", "sentinel",
+                          "replica"})
 #: Kinds whose run holds a report the audit certificate is rendered from.
 _CERTIFIABLE_KINDS = frozenset({"bench", "smith", "audit"})
 #: Kinds whose reports `opaas compare` reads.

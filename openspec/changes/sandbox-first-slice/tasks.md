@@ -24,9 +24,9 @@
 
 ## 4. Command and worked example
 
-- [ ] 4.1 `opaas replica run` with the run store, `--force` and docs links; verify the CLI experience tests
-- [ ] 4.2 Three lab scenarios (task, injection, refund); verify a full run on this machine
-- [ ] 4.3 Document in `docs/guide.md` and `docs/reference.md`, mark D94 applied; verify the documented commands run as written
+- [x] 4.1 `opaas replica run` with the run store, `--force` and docs links; verify the CLI experience tests
+- [x] 4.2 Three lab scenarios (task, injection, refund); verify a full run on this machine
+- [x] 4.3 Document in `docs/guide.md` and `docs/reference.md`, mark D94 applied; verify the documented commands run as written
 
 ## Workflow follow-up
 

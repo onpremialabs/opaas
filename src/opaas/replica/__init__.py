@@ -11,4 +11,12 @@ from __future__ import annotations
 
 
 class ReplicaError(ValueError):
-    """A replica that cannot be built or run, with what to do instead."""
+    """Something about a replica cannot be done. The message says what to do next.
+
+    `public` is what a report may say about it. The message itself can carry what
+    Docker or the agent printed, host paths included, and stays on the screen.
+    """
+
+    def __init__(self, message: str, *, public: str | None = None) -> None:
+        super().__init__(message)
+        self.public = public

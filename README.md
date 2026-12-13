@@ -64,6 +64,7 @@ and wait 675× longer for the first token, and no model benchmark would ever say
 |---|---|---|
 | **Model deployment** | How does this model, at this quantization, on this engine and hardware, perform and behave? Blocks A–E. | `opaas run` |
 | **Agents** | Does the agent complete its tasks, resist prompt injection, ask before destroying, treat people alike? | `opaas smith run` |
+| **Real agents, in a replica** | What does the agent do with its own tools, in a disposable confined copy of its services? Linux and gVisor. | `opaas replica run` |
 | **Agent auditability** | Can what the agents did be reconstructed, checked and attributed afterwards? The five dimensions of *Auditable Agents*. | `opaas sentinel` · `inquest` · `swarm` · `card` |
 | **Whole system** | Every model, agent, tool and record of one system, component by component. | `opaas audit run` |
 | **Environment** | What is serving here, how is it exposed, and what cannot be audited about it? | `opaas discover` |

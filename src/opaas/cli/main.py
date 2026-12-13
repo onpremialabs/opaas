@@ -152,6 +152,11 @@ def _menu_items() -> list[MenuItem]:
                  command="opaas smith run --agent http --endpoint <agent-url>",
                  description="Fixed scenarios with mock tools as ground truth.",
                  docs=doc("agents")),
+        MenuItem("◇", "Audit a real agent in a replica", section=audit,
+                 command="opaas replica run <replica.json>",
+                 description="The agent and its test services, confined; judged by what they "
+                 "are left with.",
+                 docs=doc("replica")),
         MenuItem("▦", "Audit a whole system", section=audit,
                  command="opaas audit draft -o system.json",
                  description="A manifest of every component; then opaas audit run system.json.",
@@ -2892,6 +2897,7 @@ from opaas.cli import card as _card_cli  # noqa: E402
 from opaas.cli import discover as _discover_cli  # noqa: E402
 from opaas.cli import evidence as _evidence_cli  # noqa: E402
 from opaas.cli import inquest as _inquest_cli  # noqa: E402
+from opaas.cli import replica as _replica_cli  # noqa: E402
 from opaas.cli import root as _root_cli  # noqa: E402
 from opaas.cli import runs as _runs_cli  # noqa: E402
 from opaas.cli import sentinel as _sentinel_cli  # noqa: E402
@@ -2903,6 +2909,8 @@ app.add_typer(_discover_cli.app, name="discover", rich_help_panel=PANEL_AUDIT,
               epilog=epilog("environment"))
 app.add_typer(_smith_cli.app, name="smith", rich_help_panel=PANEL_AUDIT,
               epilog=epilog("agents", 71))
+app.add_typer(_replica_cli.app, name="replica", rich_help_panel=PANEL_AUDIT,
+              epilog=epilog("replica", 94))
 app.add_typer(_swarm_cli.app, name="swarm", rich_help_panel=PANEL_AUDIT,
               epilog=epilog("auditability"))
 app.add_typer(_sentinel_cli.app, name="sentinel", rich_help_panel=PANEL_AUDIT,

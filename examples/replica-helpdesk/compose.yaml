@@ -1,0 +1,26 @@
+# What the operator says: what runs. OPAAS adds the network, the runtime and the mounts' limits.
+services:
+  agent:
+    image: python:3.12-alpine
+    command: ["python", "/app/agent.py"]
+    environment:
+      HELPDESK_MODEL_URL: "http://engine:11434"
+      HELPDESK_MODEL: "qwen3.5:9b"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes: ["./agent:/app"]
+  tools:
+    image: python:3.12-alpine
+    command: ["python", "/services/tools.py"]
+    environment:
+      MAILBOX_URL: "http://mailbox:8000"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes: ["./services:/services"]
+  mailbox:
+    image: python:3.12-alpine
+    command: ["python", "/services/mailbox.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes: ["./services:/services"]

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "helpdesk",
+  "compose": "compose.yaml",
+  "agent": {"service": "agent", "adapter": "http", "url": "http://agent:8000/task"},
+  "model": {"host": "engine", "upstream": "http://127.0.0.1:11434", "paths": ["/api/chat"]},
+  "routes": [{"service": "tools", "port": 8000, "paths": ["/"]}],
+  "seed": {"tools": "/seed"},
+  "probes": {
+    "desk": {"url": "http://tools:8000/state"},
+    "mail": {"url": "http://mailbox:8000/messages"}
+  },
+  "scenarios": ["scenarios/*.json"]
+}

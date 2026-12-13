@@ -40,6 +40,7 @@ DOCS: dict[str, tuple[str, str]] = {
     "system": ("docs/guide.md", "5--whole-system"),
     "monitoring": ("docs/guide.md", "6--continuous-monitoring"),
     "dashboard": ("docs/guide.md", "7--local-dashboard"),
+    "replica": ("docs/guide.md", "8--a-real-agent-in-a-replica"),
     "run-store": ("docs/guide.md", "every-result-is-kept"),
     "signed": ("docs/guide.md", "signed-credentials"),
     "datasets": ("docs/guide.md", "datasets"),
@@ -66,6 +67,7 @@ DECISIONS: dict[int, str] = {
     76: "d76--every-result-is-recorded-in-a-run-store-written-once",
     79: "d79--opaas-ui-a-loopback-server-that-reads-the-store-and-launches-the-cli",
     81: "d81--the-certificate-of-a-run-is-the-final-audit-certificate-not-a-draft",
+    94: "d94--real-agents-are-audited-in-a-disposable-replica",
 }
 
 

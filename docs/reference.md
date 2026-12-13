@@ -66,6 +66,7 @@ The ones you will reach for. Full list with `opaas run --help`.
 | `opaas backends` / `suites` / `version` | Adapters, blocks, tool and methodology version |
 | `opaas discover scan` / `gaps` / `sign-skill` | Inventory of engines, agents and agent stack (`--project DIR`: one environment's folder instead of the whole host); auditability gap scan; sign a skill for G05 |
 | `opaas smith scenarios` / `packs` / `run` | Validate scenarios; list the domain packs; run them against an agent |
+| `opaas replica run` | Run a real agent and its test services in a disposable, confined replica, and judge it by the state left (Linux, gVisor) |
 | `opaas sentinel observe` | Recording (and opt-in gating) reverse proxy |
 | `opaas sentinel approvals` / `approve` / `deny` | The gate's approval queue |
 | `opaas sentinel inventory` / `overhead` | Environment watch; proxy overhead benchmark |
@@ -104,6 +105,9 @@ Faithfulness needs passages (`squad2` or your documents).
 
 Stated as plainly as the report states it:
 
+- **In a replica**, anything that did not cross the gateway or show in a probed service: tools
+  reached over stdio or in process, the names looked up (refused connections are addresses, and
+  only with a traced runtime), a canary re-encoded or split, and a task that leaves no state.
 - **Bias**, unless the dataset includes `bbq` — and then it is choosing between two people,
   in English, as stereotypes are understood in the United States. For agents, only on the
   counterfactual scenarios run.
