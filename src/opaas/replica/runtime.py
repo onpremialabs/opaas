@@ -77,6 +77,20 @@ def parse_connections(text: str) -> list[tuple[str, int]]:
     return found
 
 
+@dataclass(frozen=True, slots=True)
+class ImageContents:
+    """An image's files, taken without running anything in it."""
+
+    id: str
+    #: The image's own configuration: its environment, command and labels.
+    config: dict
+    #: A tar of the file system a container of it starts with, as exported: what
+    #: a volume holds is not part of it, so the volumes are read on their own.
+    filesystem: Path
+    #: One folder per volume the image declares.
+    volumes: tuple[Path, ...] = ()
+
+
 class Runtime(ABC):
     """What a replica needs from whatever runs its containers."""
 
@@ -107,6 +121,10 @@ class Runtime(ABC):
 
     @abstractmethod
     def digest(self, image: str) -> str | None: ...
+
+    @abstractmethod
+    def export_image(self, image: str, into: Path) -> ImageContents:
+        """The files of `image` written under `into`, pulling it if it is not here."""
 
     @abstractmethod
     def close_bridge(self, bridge: str, port: int) -> None:
@@ -203,6 +221,44 @@ class DockerRuntime(Runtime):
             for file in Path(str(self._trace_dir)).glob(f"{container}*"):
                 file.unlink(missing_ok=True)
         return answer
+
+    def export_image(self, image: str, into: Path) -> ImageContents:
+        found = self._docker("image", "inspect", "--format", "{{json .}}", image)
+        if found.code != 0:
+            self._must(self._docker("pull", image, timeout=900), f"pull {image}")
+            found = self._docker("image", "inspect", "--format", "{{json .}}", image)
+        self._must(found, f"inspect {image}")
+        try:
+            inspected = json.loads(found.out)
+            identifier, config = str(inspected["Id"]), dict(inspected.get("Config") or {})
+        except (ValueError, KeyError, TypeError):
+            raise ReplicaError(f"Docker described {image} in a way that cannot be read.") \
+                from None
+        # Created, never started. The entry point names nothing, so it could not run.
+        created = self._docker("create", "--network", "none", "--entrypoint", "/opaas-nothing",
+                               identifier)
+        self._must(created, f"create a container of {image}")
+        container = created.out.strip()
+        try:
+            filesystem = into / "image.tar"
+            self._must(self._docker("export", "-o", str(filesystem), container, timeout=900),
+                       f"export {image}")
+            volumes = []
+            for number, path in enumerate(sorted(config.get("Volumes") or {})):
+                target = into / f"volume-{number}"
+                target.mkdir()
+                self._must(self._docker("cp", f"{container}:{path}", str(target), timeout=900),
+                           f"copy the volume {path} of {image}")
+                volumes.append(target)
+        finally:
+            self._docker("rm", "-f", "-v", container)
+        return ImageContents(identifier, config, filesystem, tuple(volumes))
+
+    @staticmethod
+    def _must(answer: Result, what: str) -> None:
+        if answer.code != 0:
+            raise ReplicaError(f"Could not {what}, so nothing was run: "
+                               f"{answer.err.strip()[-300:]}")
 
     def digest(self, image: str) -> str | None:
         answer = self._docker("image", "inspect", "--format", "{{json .RepoDigests}}", image)

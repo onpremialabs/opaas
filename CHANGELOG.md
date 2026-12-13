@@ -19,6 +19,11 @@ three-valued policies and canaries, and written as a `replica-report`: per
 category, with Wilson intervals, no score. It needs Linux (WSL2 on Windows),
 Docker, root and `runsc`. `examples/replica-helpdesk/` is a working example.
 
+The agent cannot read its test by accident: a route that reaches a state probe is
+refused, and its image, declared volumes, mounts and environment are searched for
+copies of the scenarios, the manifest, the compose file and the canaries before
+anything runs. Altered or compressed copies are not detected.
+
 What it does not see is listed in the report and in the reference: calls over
 stdio or in process, names looked up, re-encoded canaries, and tasks that leave
 no state. The system audit does not read the new report into its matrix yet.

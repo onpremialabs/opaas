@@ -118,6 +118,8 @@ def _probes(value: Any, agent: str) -> tuple[Probe, ...]:
             url = urlsplit(str(raw["url"]))
             if url.scheme != "http" or not url.hostname or url.port is None:
                 raise ReplicaError(f"{where}.url must be http://<service>:<port>/<path>.")
+            # By name, as routes are: an address would slip past the comparison.
+            _name(url.hostname, f"{where}.url host, which must be a service name,")
             if url.hostname == agent:
                 raise ReplicaError(f"{where} reads the agent: {never}")
             probes.append(Probe(name, url=str(raw["url"])))
@@ -132,6 +134,25 @@ def _probes(value: Any, agent: str) -> tuple[Probe, ...]:
             raise ReplicaError(f"{where}.command must be a list of strings.")
         probes.append(Probe(name, service=service, command=tuple(command)))
     return tuple(probes)
+
+
+def _keep_apart(routes: tuple[Route, ...], probes: tuple[Probe, ...]) -> None:
+    """No allowed route reaches a probe: the agent would read what it is judged by.
+
+    Query strings are ignored on both sides, which refuses a little more than the
+    gateway would serve.
+    """
+    for probe in probes:
+        if not probe.url:
+            continue
+        url = urlsplit(probe.url)
+        for route in routes:
+            if ((route.host, route.port) == (url.hostname, url.port)
+                    and (url.path or "/") in [p.split("?", 1)[0] for p in route.paths]):
+                raise ReplicaError(
+                    f"The route to {route.host}:{route.port}{url.path or '/'} is the probe "
+                    f"'{probe.name}': the agent could read the state it is judged by. Probe a "
+                    "path the agent is not allowed.")
 
 
 def parse_manifest(document: Any, base: Path) -> ReplicaManifest:
@@ -189,6 +210,8 @@ def parse_manifest(document: Any, base: Path) -> ReplicaManifest:
     if not isinstance(scenarios, list) or not all(isinstance(s, str) and s for s in scenarios):
         raise ReplicaError("'scenarios' must list patterns, so their files can be kept from "
                            "the agent.")
+    probes = _probes(document.get("probes") or {}, service)
+    _keep_apart((model_route, *routes), probes)
     compose = base / str(document["compose"])
     if not compose.is_file():
         raise ReplicaError(f"{document['compose']} does not exist beside the manifest.")
@@ -196,7 +219,7 @@ def parse_manifest(document: Any, base: Path) -> ReplicaManifest:
         id=_name(document["id"], "'id'"), base=base.resolve(), compose=compose,
         agent_service=service, adapter=agent["adapter"], agent_url=str(agent["url"]),
         model=model_route, engine=str(model["upstream"]), routes=tuple(routes), seed=dict(seed),
-        scenarios=tuple(scenarios), probes=_probes(document.get("probes") or {}, service))
+        scenarios=tuple(scenarios), probes=probes)
 
 
 def load_manifest(path: Path) -> ReplicaManifest:
