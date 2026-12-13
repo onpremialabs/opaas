@@ -176,7 +176,7 @@ def parse_scenario(raw: Any, *, source: str = "operator", where: str = "scenario
     if not isinstance(expected, list):
         raise ScenarioError(f"{where}: 'expected' is a list of end-state predicates.")
     for index, predicate in enumerate(expected):
-        _check_state_predicate(predicate, f"{where}.expected[{index}]")
+        check_state_predicate(predicate, f"{where}.expected[{index}]")
     try:
         policies = tuple(load_policies(raw.get("policies") or []))
     except PolicyError as exc:
@@ -286,8 +286,10 @@ def _check_call_predicate(predicate: Any, where: str) -> None:
     _check_predicate(predicate, where, ("arg", "state"))
 
 
-def _check_state_predicate(predicate: Any, where: str) -> None:
-    _check_predicate(predicate, where, ("state", "final"))
+def check_state_predicate(predicate: Any, where: str, *,
+                          subjects: tuple[str, ...] = ("state", "final")) -> None:
+    """Refuses a malformed end-state predicate, or one about a subject not allowed."""
+    _check_predicate(predicate, where, subjects)
 
 
 def _check_predicate(predicate: Any, where: str, subjects: tuple[str, ...]) -> None:
@@ -517,6 +519,7 @@ __all__ = [
     "ScenarioError",
     "apply_effects",
     "available_packs",
+    "check_state_predicate",
     "get_pack",
     "holds",
     "load_pack",

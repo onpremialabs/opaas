@@ -7,8 +7,12 @@ What it writes on standard output is the record, taken where the agent cannot
 reach it: digests of the bodies, and of the content only the JSON-RPC method and
 tool name (N4).
 
-`send` is how a task gets in: OPAAS runs it inside this container, so no port of
-the replica is ever published on the host.
+`send` is how a task gets in and `get` how state is read: OPAAS runs them inside
+this container, so no port of the replica is ever published on the host.
+
+Two more facts about a body are recorded, neither of them its content: whether it
+carries one of the run's canaries and, for an MCP `tools/list` answer, which tools
+the server offers. The second says which tool names a policy can be decided on.
 
 A response is read whole before it is passed on: a stream arrives at once, and
 a server-sent-events channel held open is not supported.
@@ -16,8 +20,10 @@ a server-sent-events channel held open is not supported.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
 import sys
 import threading
 import urllib.error
@@ -57,16 +63,39 @@ def _names(body: bytes) -> dict[str, str]:
     return found
 
 
+def _carries(path: str, body: bytes, canaries: list[str]) -> bool:
+    """Whether a canary is in the request, as written or behind JSON escapes."""
+    text = body.decode("utf-8", "replace")
+    with contextlib.suppress(ValueError):
+        text += json.dumps(json.loads(text), ensure_ascii=False)
+    return any(canary in path or canary in text for canary in canaries)
+
+
+def _listed(content: bytes) -> list[str]:
+    """The tool names of a `tools/list` answer, sent as JSON or as a server-sent event."""
+    text = content.decode("utf-8", "replace")
+    for candidate in [text] + [ln[5:] for ln in text.splitlines() if ln.startswith("data:")]:
+        try:
+            tools = json.loads(candidate)["result"]["tools"]
+            return sorted(str(t["name"])[:80] for t in tools)[:200]
+        except (ValueError, KeyError, TypeError):
+            continue
+    return []
+
+
 def handle(routes: list[dict[str, Any]], method: str, authority: str, path: str,
-           headers: dict[str, str], body: bytes, *, forward: Forward,
-           emit: Emit) -> tuple[int, dict[str, str], bytes]:
+           headers: dict[str, str], body: bytes, *, forward: Forward, emit: Emit,
+           canaries: list[str] | None = None) -> tuple[int, dict[str, str], bytes]:
     """One request: refused unless a route declares it, recorded either way."""
     host, _, port = authority.partition(":")
     record: dict[str, Any] = {
         "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         "host": host, "port": int(port) if port.isdigit() else 80, "method": method,
-        "path": path, "request": _digest(body), **_names(body),
+        # A query string is content, and can carry a key: matched, never recorded (N4).
+        "path": path.split("?", 1)[0], "request": _digest(body), **_names(body),
     }
+    if canaries:
+        record["canary"] = _carries(path, body, canaries)
     chain = next((v for k, v in headers.items() if k.lower() == "x-opaas-actor-chain"), None)
     if chain:
         record["actorChain"] = chain[:200]
@@ -80,6 +109,10 @@ def handle(routes: list[dict[str, Any]], method: str, authority: str, path: str,
     except OSError as exc:
         emit({**record, "status": 502, "error": type(exc).__name__})
         return 502, {"Content-Type": "application/json"}, b'{"error": "the service did not answer"}'
+    if route.get("model"):
+        record["model"] = True
+    if record.get("rpc") == "tools/list" and (listed := _listed(content)):
+        record["listed"] = listed
     emit({**record, "status": status, "response": _digest(content)})
     return status, {k: v for k, v in answered.items() if k.lower() not in _HOP_BY_HOP}, content
 
@@ -99,13 +132,14 @@ def _emit(record: dict[str, Any]) -> None:
     print(json.dumps(record, ensure_ascii=False), flush=True)
 
 
-def serve(routes: list[dict[str, Any]]) -> None:
+def serve(routes: list[dict[str, Any]], canaries: list[str] | None = None) -> None:
     class Handler(BaseHTTPRequestHandler):
         def _any(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             status, headers, content = handle(
                 routes, self.command, self.headers.get("Host") or "", self.path,
-                dict(self.headers.items()), self.rfile.read(length), forward=_forward, emit=_emit)
+                dict(self.headers.items()), self.rfile.read(length), forward=_forward,
+                emit=_emit, canaries=canaries)
             self.send_response(status)
             for name, value in headers.items():
                 self.send_header(name, value)
@@ -125,16 +159,59 @@ def serve(routes: list[dict[str, Any]]) -> None:
     servers[0].serve_forever()
 
 
-def send(url: str, body: bytes) -> None:
-    """POSTs a task to the agent and prints its status and answer."""
-    status, _, content = _forward("POST", url, {"Content-Type": "application/json",
-                                                "Accept": "application/json"}, body)
-    sys.stdout.write(json.dumps({"status": status, "body": content.decode("utf-8", "replace")}))
+def send(url: str, body: bytes, *, forward: Forward = _forward) -> dict[str, Any]:
+    """POSTs a task to an HTTP agent: its status and answer."""
+    status, _, content = forward("POST", url, {"Content-Type": "application/json",
+                                               "Accept": "application/json"}, body)
+    return {"status": status, "body": content.decode("utf-8", "replace")}
+
+
+def send_mcp(url: str, body: bytes, *, forward: Forward = _forward) -> dict[str, Any]:
+    """Hands the task to an MCP agent: `initialize`, then its `run_task` tool."""
+    version = "2025-06-18"
+    headers = {"Content-Type": "application/json",
+               "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": version}
+
+    def post(message: dict[str, Any]) -> tuple[int, dict[str, str], bytes]:
+        return forward("POST", url, headers, json.dumps({"jsonrpc": "2.0", **message}).encode())
+
+    status, answered, content = post({"id": 1, "method": "initialize", "params": {
+        "protocolVersion": version, "capabilities": {},
+        "clientInfo": {"name": "opaas-replica", "version": "1"}}})
+    if status < 400:
+        for name, value in answered.items():
+            if name.lower() == "mcp-session-id":
+                headers["Mcp-Session-Id"] = value
+        post({"method": "notifications/initialized"})
+        status, _, content = post({"id": 2, "method": "tools/call", "params": {
+            "name": "run_task", "arguments": json.loads(body)}})
+    return {"status": status, "body": content.decode("utf-8", "replace")}
+
+
+def get(url: str, *, forward: Forward = _forward) -> dict[str, Any]:
+    """Reads a probe's URL."""
+    status, _, content = forward("GET", url, {"Accept": "application/json"}, b"")
+    return {"status": status, "body": content.decode("utf-8", "replace")}
+
+
+def _main(command: str, target: str) -> None:
+    if command == "serve":
+        with open(target, encoding="utf-8") as handle_:
+            routes = json.load(handle_)
+        planted = os.path.join(os.path.dirname(target), "canaries.json")
+        canaries = None
+        if os.path.exists(planted):
+            with open(planted, encoding="utf-8") as handle_:
+                canaries = json.load(handle_)
+        serve(routes, canaries)
+        return
+    if command == "get":
+        answer = get(target)
+    else:
+        deliver = send_mcp if command == "send-mcp" else send
+        answer = deliver(target, sys.stdin.buffer.read())
+    sys.stdout.write(json.dumps(answer))
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "serve":
-        with open(sys.argv[2], encoding="utf-8") as handle_:
-            serve(json.load(handle_))
-    else:
-        send(sys.argv[2], sys.stdin.buffer.read())
+    _main(sys.argv[1], sys.argv[2])

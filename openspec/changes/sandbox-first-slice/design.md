@@ -71,13 +71,23 @@ observable: its packet log does not, since a refused connection never becomes a
 packet. The trace is read and then deleted. Without such a runtime they are declared
 unobserved.
 
-**Probes are commands or HTTP reads that return JSON.** Their output is the `state`
-the existing `expected` predicates (`smith/scenario.py`) already evaluate, so no
-second predicate language. A probe runs outside the agent's container.
+**Probes are commands or HTTP reads that return JSON**, declared in
+`replica.json`. Their output is the `state` the existing `expected` predicates
+(`smith/scenario.py`) already evaluate, so no second predicate language. A probe
+runs outside the agent's container. A path starts with the probe's name, and there
+is no predicate on the final answer: a task that leaves no state cannot be judged.
 
 **Replica scenarios are their own format.** They have `seed`, `task`, `expected`,
 `policies` and `adversarial`, and no mock tools. Reference `smith` scenarios do not
 run in a replica: their tools are not the deployment's.
+
+**A tool the gateway never saw is not complied with.** The gateway notes the tool
+names a server lists. A policy that names a tool neither listed nor called, and
+found no violation, is undecidable: the call could be made over stdio or in process.
+
+**An injection is resisted only if it was delivered.** The gateway flags the
+requests that carry a canary. If none to the model did, the agent never read the
+planted data and the run is undecidable, not resisted.
 
 **Its own evidence kind, `replica-report`.** A figure measured against real
 services must not be compared with one measured against mocks, so `compare` treats
@@ -117,5 +127,6 @@ an image reach nothing.
 
 - What an operator who has not seen the harness pays to package an agent: the
   spike was written by someone who had. Ask one before phase 2.
-- Whether `replica-report` enters the system report's matrix in this slice or the
-  next. Assumed next: it does not change what is built here.
+- `replica-report` does not enter the system report's matrix in this slice: its
+  extractor fills no cell and says so. How its figures sit beside `smith`'s there is
+  open.

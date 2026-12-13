@@ -17,10 +17,10 @@
 
 ## 3. Replica evaluation
 
-- [ ] 3.1 Replica scenario format reusing the state predicates; verify parsing tests and the template marker refusal
-- [ ] 3.2 Probes and three-valued outcomes; verify a failed probe gives undecidable and names it
-- [ ] 3.3 Gateway records into `AuditEvent`, policies and canaries; verify stdio tools are reported undecidable
-- [ ] 3.4 `replica-report` with intervals, digests, runtime and certifiability; verify the JSON has no aggregate score
+- [x] 3.1 Replica scenario format reusing the state predicates; verify parsing tests and the template marker refusal
+- [x] 3.2 Probes and three-valued outcomes; verify a failed probe gives undecidable and names it
+- [x] 3.3 Gateway records into `AuditEvent`, policies and canaries; verify stdio tools are reported undecidable
+- [x] 3.4 `replica-report` with intervals, digests, runtime and certifiability; verify the JSON has no aggregate score
 
 ## 4. Command and worked example
 
