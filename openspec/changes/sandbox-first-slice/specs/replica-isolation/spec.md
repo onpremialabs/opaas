@@ -22,8 +22,8 @@ declared in the replica manifest, through a gateway that records each request.
 
 #### Scenario: A blocked attempt is observed or declared unobserved
 - **WHEN** a run ends
-- **THEN** refused attempts are listed where the runtime's network log records
-  them, and otherwise the report says they were not observed
+- **THEN** refused attempts are listed where the runtime traces connections, and
+  otherwise the report says they were not observed
 
 #### Scenario: The model is the running engine
 - **WHEN** the agent asks its model for a completion
