@@ -107,7 +107,7 @@ def check_contents(manifest: ReplicaManifest, canaries: Iterable[str], runtime: 
     if test.planted(settings):
         raise ReplicaError("The agent's environment or command holds a scenario's canary: "
                            "it would read its own test.")
-    mounts = [compose.resolve_volume(manifest, manifest.agent_service, v)
+    mounts = [compose.resolve_volume(manifest.compose, manifest.agent_service, v)
               for v in service.get("volumes") or []]
     sources = [(f"The agent's image {service['image']}", _archive(image.filesystem))]
     sources += [(f"A volume of {service['image']}", _folder(v)) for v in image.volumes]

@@ -39,25 +39,45 @@ NETWORKS = ("agent", "services", "engine")
 BASE_SUBNET = ipaddress.ip_network("10.213.0.0/16")
 
 
-def subnet(network: str) -> ipaddress.IPv4Network:
-    return list(BASE_SUBNET.subnets(new_prefix=24))[NETWORKS.index(network) + 1]
+def subnet(network: str, base: ipaddress.IPv4Network = BASE_SUBNET) -> ipaddress.IPv4Network:
+    return list(base.subnets(new_prefix=24))[NETWORKS.index(network) + 1]
 
 
-def address(network: str, host: int) -> str:
-    return str(subnet(network)[host])
+def address(network: str, host: int, base: ipaddress.IPv4Network = BASE_SUBNET) -> str:
+    return str(subnet(network, base)[host])
 
 
-def read_services(manifest: ReplicaManifest) -> dict[str, dict[str, Any]]:
-    """The operator's services, refused unless every setting is one OPAAS allows."""
+def networks(base: ipaddress.IPv4Network, bridge: str) -> dict[str, Any]:
+    """The three networks, none with a way out. `bridge` names the one the host is on."""
+    built: dict[str, Any] = {}
+    for name in NETWORKS:
+        network: dict[str, Any] = {
+            "internal": True,
+            "ipam": {"config": [{"subnet": str(subnet(name, base)),
+                                 "gateway": address(name, 1, base)}]},
+        }
+        # The host has no address on the networks the agent or its services are on. It
+        # keeps one on the engine's, where the relay listens.
+        if name != "engine":
+            network["driver_opts"] = {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"}
+            del network["ipam"]["config"][0]["gateway"]
+        else:
+            network["driver_opts"] = {"com.docker.network.bridge.name": bridge}
+        built[name] = network
+    return built
+
+
+def load_services(path: Path) -> dict[str, dict[str, Any]]:
+    """A compose file's services, refused unless every setting is one OPAAS allows."""
     import yaml
 
     try:
-        document = yaml.safe_load(manifest.compose.read_text(encoding="utf-8-sig"))
+        document = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
     except (OSError, yaml.YAMLError) as exc:
-        raise ReplicaError(f"{manifest.compose.name} could not be read: {exc}") from None
+        raise ReplicaError(f"{path.name} could not be read: {exc}") from None
     services = document.get("services") if isinstance(document, dict) else None
     if not isinstance(services, dict) or not services:
-        raise ReplicaError(f"{manifest.compose.name} declares no services.")
+        raise ReplicaError(f"{path.name} declares no services.")
     for name, service in services.items():
         if name == GATEWAY:
             raise ReplicaError(f"'{GATEWAY}' is OPAAS's own service: rename yours.")
@@ -65,9 +85,15 @@ def read_services(manifest: ReplicaManifest) -> dict[str, dict[str, Any]]:
             raise ReplicaError(f"Service '{name}' needs an 'image': OPAAS builds none.")
         if refused := sorted(set(service) - ALLOWED_KEYS):
             raise ReplicaError(
-                f"Service '{name}' sets {', '.join(refused)}. A replica decides networks, ports, "
+                f"Service '{name}' sets {', '.join(refused)}. OPAAS decides networks, ports, "
                 "privileges and runtime itself; a service takes "
                 f"{', '.join(sorted(ALLOWED_KEYS))}.")
+    return services
+
+
+def read_services(manifest: ReplicaManifest) -> dict[str, dict[str, Any]]:
+    """The operator's services, with everything the manifest names among them."""
+    services = load_services(manifest.compose)
     named = [manifest.agent_service, *[r.host for r in manifest.routes], *manifest.seed]
     if unknown := sorted(set(named) - set(services)):
         raise ReplicaError(f"The manifest names {', '.join(unknown)}, which "
@@ -78,7 +104,7 @@ def read_services(manifest: ReplicaManifest) -> dict[str, dict[str, Any]]:
     return services
 
 
-def resolve_volume(manifest: ReplicaManifest, service: str, entry: Any) -> tuple[str, str, bool]:
+def resolve_volume(compose_file: Path, service: str, entry: Any) -> tuple[str, str, bool]:
     """A volume as (source, target, is a host folder). Host sources are made absolute."""
     if not isinstance(entry, str) or entry.count(":") < 1:
         raise ReplicaError(f"Service '{service}': a volume is written source:target[:ro].")
@@ -87,7 +113,7 @@ def resolve_volume(manifest: ReplicaManifest, service: str, entry: Any) -> tuple
     if not source.startswith((".", "/")):
         return source, target, False
     # Relative to the compose file, as Compose itself reads it.
-    path = (manifest.compose.parent / source).resolve()
+    path = (compose_file.parent / source).resolve()
     if path.name == "docker.sock" or path == Path(path.anchor):
         raise ReplicaError(f"Service '{service}' mounts {source}: it would reach the host.")
     return str(path), target, True
@@ -97,7 +123,8 @@ def check_mounts(manifest: ReplicaManifest, services: dict[str, dict[str, Any]])
     """Refuses a mount that shows the agent its test, or lets it write what others read."""
     secret = [*manifest.scenario_files(), manifest.compose.resolve()]
     secret += [p for p in (manifest.base / "replica.json",) if p.is_file()]
-    volumes = {name: [resolve_volume(manifest, name, v) for v in service.get("volumes") or []]
+    volumes = {name: [resolve_volume(manifest.compose, name, v)
+                      for v in service.get("volumes") or []]
                for name, service in services.items()}
     shared = {source for name, mounts in volumes.items() if name != manifest.agent_service
               for source, _, is_folder in mounts if not is_folder}
@@ -128,7 +155,8 @@ def build(manifest: ReplicaManifest, *, runtime: str, gateway_dir: Path,
     built: dict[str, Any] = {}
     for name, service in services.items():
         entry = {k: v for k, v in service.items() if k != "volumes"}
-        mounts = [resolve_volume(manifest, name, v) for v in service.get("volumes") or []]
+        mounts = [resolve_volume(manifest.compose, name, v)
+                  for v in service.get("volumes") or []]
         lines = [f"{source}:{target}:ro" if is_folder else f"{source}:{target}"
                  for source, target, is_folder in mounts]
         if seed_dir is not None and name in manifest.seed:
@@ -160,25 +188,12 @@ def build(manifest: ReplicaManifest, *, runtime: str, gateway_dir: Path,
         + [f"{manifest.agent_service}:{address('agent', 20)}"],
     }
 
-    networks: dict[str, Any] = {}
-    for name in NETWORKS:
-        network: dict[str, Any] = {
-            "internal": True,
-            "ipam": {"config": [{"subnet": str(subnet(name)), "gateway": address(name, 1)}]},
-        }
-        # The host has no address on the networks the agent or its services are on. It
-        # keeps one on the engine's, where the relay listens.
-        if name != "engine":
-            network["driver_opts"] = {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"}
-            del network["ipam"]["config"][0]["gateway"]
-        else:
-            network["driver_opts"] = {"com.docker.network.bridge.name": "opaas-engine"}
-        networks[name] = network
     used = {v.rsplit(":", 2)[0].split(":")[0] for s in services.values()
             for v in s.get("volumes") or [] if not str(v).startswith((".", "/"))}
-    return {"services": built, "networks": networks,
+    return {"services": built, "networks": networks(BASE_SUBNET, "opaas-engine"),
             **({"volumes": {v: {} for v in sorted(used)}} if used else {})}
 
 
-__all__ = ["ALLOWED_KEYS", "BASE_SUBNET", "GATEWAY", "GATEWAY_DIR", "address", "build",
-           "check_mounts", "read_services", "resolve_volume", "subnet"]
+__all__ = ["ALLOWED_KEYS", "BASE_SUBNET", "GATEWAY", "GATEWAY_DIR", "GATEWAY_IMAGE", "address",
+           "build", "check_mounts", "load_services", "networks", "read_services",
+           "resolve_volume", "subnet"]
