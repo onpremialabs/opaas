@@ -2,16 +2,18 @@
 
 ## 1. Feasibility spike
 
-- [ ] 1.1 Install WSL2, Docker and `runsc`; verify `docker run --runtime=runsc hello-world`
-- [ ] 1.2 Package the help desk lab (agent, MCP over HTTP, test mailbox) as compose services; verify its three flows run inside gVisor reaching only the engine
-- [ ] 1.3 Write down the manual steps and time per run, and decide with the owner whether to continue
+- [x] 1.1 Install WSL2, Docker and `runsc`; verify `docker run --runtime=runsc hello-world`
+- [x] 1.2 Package the help desk lab (agent, MCP over HTTP, test mailbox) as compose services; verify its three flows run inside gVisor reaching only the engine
+- [x] 1.3 Write down the manual steps and time per run, and decide with the owner whether to continue
 
 ## 2. Replica isolation
 
 - [ ] 2.1 Load and strictly validate `replica.json`; verify unknown keys are refused
 - [ ] 2.2 `Runtime` interface and Docker implementation over an injected runner; verify tests for missing `runsc` and the explicit weaker runtime
-- [ ] 2.3 Internal network and recording gateway to declared destinations; verify an undeclared address fails and is recorded
+- [ ] 2.3 Three internal networks with the gateway as the only route (model and tools); verify the agent reaches no service, probe or host address directly, the gateway reaches only the engine, and tool calls are in its log
 - [ ] 2.4 Clean create, readiness, seed and teardown per repetition; verify a deleted item is back in the next run
+- [ ] 2.5 Mount only the agent's code; verify a manifest that would expose a scenario is refused
+- [ ] 2.6 Try gVisor's packet log for refused connections; verify they are listed, or the report says they were not observed
 
 ## 3. Replica evaluation
 
