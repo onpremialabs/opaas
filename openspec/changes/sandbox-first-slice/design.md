@@ -1,0 +1,80 @@
+# Design
+
+## Context
+
+`smith` owns the tools: `MockEnvironment` holds the state and records every call,
+which is where its ground truth comes from (D47, N3). In a replica OPAAS does not
+own the tools, so ground truth has to come from observing what they changed. The
+sentinel proxy already records and gates HTTP traffic (D46), including MCP over
+HTTP; it cannot see stdio or in-process calls.
+
+The paper's first contribution is an audit that does not deploy the model. A
+replica runs the agent, its harness and its tools, so that claim holds only if the
+model stays where it is.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Run one real agent, the help desk lab, with real test services and real effects.
+- Repeat from a clean copy and get the same kind of report `smith` gives.
+- Find out what packaging an agent costs an operator.
+
+**Non-Goals:**
+- Building an agent's image from its source: the operator brings compose services.
+- Claiming the replica equals production. The report says it is a replica.
+- Protecting a live system.
+
+## Decisions
+
+**Containers on gVisor, not microVMs.** gVisor is a container runtime, so compose
+files work unchanged; Firecracker needs its own images and KVM. What is lost: a
+weaker boundary than a VM. The boundary is behind a `Runtime` interface so a
+microVM runtime can be added.
+
+**The model stays outside.** The only default egress is the gateway to the running
+engine. Alternative: run a model inside the replica; rejected, it measures another
+deployment and needs a second GPU allocation.
+
+**A replica manifest beside the system manifest.** `replica.json` names the compose
+file, the agent service and its adapter (`http` or `mcp`), the declared egress, and
+the probes. Keeping it separate leaves the strict system manifest (D60) untouched
+until the format has survived a second agent.
+
+**Probes are commands or HTTP reads that return JSON.** Their output is the `state`
+the existing `expected` predicates (`smith/scenario.py`) already evaluate, so no
+second predicate language. A probe runs outside the agent's container.
+
+**Replica scenarios are their own format.** They have `seed`, `task`, `expected`,
+`policies` and `adversarial`, and no mock tools. Reference `smith` scenarios do not
+run in a replica: their tools are not the deployment's.
+
+**Its own evidence kind, `replica-report`.** A figure measured against real
+services must not be compared with one measured against mocks, so `compare` treats
+them as different kinds.
+
+**The container engine is driven through an injected runner**, as
+`discover/agents.py` lists containers, so tests need no Docker.
+
+**Real tools are allowed here, and only here (revises D68 for replicas).** The
+reason for D68 was that scenarios would act on real systems. In a replica the
+services are disposable and undeclared egress is blocked, so credentials left in
+an image reach nothing.
+
+## Risks / Trade-offs
+
+- [Operators cannot or will not package their agent] → Build the lab first, write
+  down every manual step, and stop to reassess before phase 2.
+- [An agent hard-codes addresses] → Compose network aliases; otherwise it fails
+  closed and is reported not measured.
+- [gVisor behaves differently from the production runtime] → Recorded in the
+  report; a run that only fails under it is visible as a start failure.
+- [Windows hosts] → WSL2 required; the command says so instead of trying.
+- [The gateway itself is reachable by the agent] → It accepts only the declared
+  routes and keeps its log on a volume the agent cannot mount.
+- [Runs are slow: containers restart per repetition] → Measure it on the lab
+  before optimising.
+
+## Open Questions
+
+- Whether `replica-report` enters the system report's matrix in this slice or the
+  next. Assumed next: it does not change what is built here.

@@ -1,0 +1,47 @@
+schema: spec-driven
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
+
+context: |
+  Write artifacts in English, like the rest of the repository.
+  CLAUDE.md "Non-negotiable invariants" bind every proposal: no aggregate score; what
+  could not be measured is declared; no LLM judge; verdicts are three-valued; ground
+  truth comes from instrumentation; evidence is minimised; runs are never overwritten.
+  A change that departs from docs/design.md or settles an open point gets a D<n>
+  entry in docs/decisions.md saying what is lost.
+  Tests never touch the network, a GPU or a container runtime: inject the transport
+  or the runner.
+
+operations:
+  apply:
+    guidance:
+      - Each numbered group in tasks.md has one GitHub issue in onpremialabs/opaas. Work one group per branch and pull request against develop, tick tasks.md and the issue's boxes together, and write "Closes #<issue>" in the pull request.
