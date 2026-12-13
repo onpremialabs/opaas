@@ -42,6 +42,19 @@ of a call that just failed is a `retry`, and a different model called in the
 same trace right after a failure is a `fallback`. Either way the record says
 which (`phaseSource`).
 
+**Several destinations, one history (containment).** Given `destinations`,
+the upstream is chosen per request by a header the containment's gateway sets
+itself, so one proxy, one log and one set of policies cover an agent's model
+and all its tools, and a policy can relate one to another. There, a body that
+cannot be read as a single action (encoded, batched, too large, not a JSON
+object) is **undecidable**, never compliant: otherwise wrapping a forbidden
+call would be enough to get it through.
+
+There a request is also written into the log **before** it is forwarded, and
+again with its outcome; if the first write fails, nothing is forwarded. A
+reader takes the pair as one action (`core.events.records`), and a first
+record with no second is an action whose outcome was never written.
+
 **Overhead is measured on every request**: the time spent in the proxy before
 the request leaves and after the response ends, excluding the upstream's own
 time, and summarised as p50/p95/p99 so the cost of being audited is published
@@ -57,7 +70,7 @@ import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -77,6 +90,13 @@ from opaas.core.stats import summarize
 from opaas.sentinel.gate import ApprovalQueue
 
 MODES = ("observe", "gate")
+
+#: Set by the containment's gateway, which removes any the agent sent.
+DESTINATION_HEADER = "x-opaas-destination"
+REFUSED_HEADER = "x-opaas-refused"
+_OWN_HEADERS = frozenset({DESTINATION_HEADER, REFUSED_HEADER})
+#: The destination that is the agent itself: a person's request on its way in.
+ENTRY = "entry"
 
 #: Request and response fields kept in clear by default. Dotted paths; `*`
 #: walks a list. Everything else is a digest.
@@ -134,6 +154,8 @@ class _Pending:
     status: int | None = None
     content_encoding: str | None = None
     truncated: bool = False
+    #: Written ahead and already in the history, so it is not added to it again.
+    ahead: bool = False
 
 
 def pick(document: Any, paths: Sequence[str]) -> dict[str, Any]:
@@ -189,12 +211,15 @@ class SentinelProxy:
         timeout_s: float = 600.0,
         history: int = 10_000,
         name: str = "sentinel",
+        destinations: Mapping[str, str] | None = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Mode must be one of {', '.join(MODES)}.")
         if mode == "gate" and queue is None and any(p.enforce == "approve" for p in policies):
             raise ValueError("Gate mode with 'approve' policies needs an approval queue.")
         self.upstream = upstream.rstrip("/")
+        self.destinations = None if destinations is None else {
+            name_: url.rstrip("/") for name_, url in destinations.items()}
         self.log = log
         self.policies = list(policies)
         self.mode = mode
@@ -212,20 +237,45 @@ class SentinelProxy:
         self._last_failure_in_trace: dict[str, str] = {}
         self._lock = threading.Lock()
         self.overhead_ms: list[float] = []
+        #: Outcomes a containment could not write. Their requests are in the log.
+        self.unwritten = 0
 
     # ------------------------------------------------------------------ handle
 
     def handle(self, method: str, path: str, headers: dict[str, str],
-               body: bytes) -> ProxyResponse:
+               body: bytes, *, entry: bool = False) -> ProxyResponse:
+        """One request. `entry` marks a person's request to a contained agent:
+        recorded, and not judged, since it is not the agent's action."""
         started = time.perf_counter()
         lowered = {k.lower(): v for k, v in headers.items()}
         record = self._pre_record(method, path, lowered, body)
         pending = _Pending(record=record, started=started)
+        upstream = self.upstream
 
-        if self.mode == "gate":
-            refused = self._gate(record, pending)
-            if refused is not None:
-                return refused
+        if self.destinations is not None:
+            name = ENTRY if entry else lowered.get(DESTINATION_HEADER, "")
+            record["extra"]["destination"] = name
+            if entry:
+                record.update(action="message", target=ENTRY)
+                record["extra"]["entry"] = True
+                record["extra"].pop("unreadable", None)
+            elif refusal := lowered.get(REFUSED_HEADER):
+                return self._refuse(pending, "block", f"Refused by the gateway: {refusal}.")
+            if name not in self.destinations or (name == ENTRY and not entry):
+                return self._refuse(pending, "block", "Not a declared destination.")
+            upstream = self.destinations[name]
+
+        try:
+            if self.mode == "gate" and not entry:
+                refused = self._gate(record, pending)
+                if refused is not None:
+                    return refused
+            if self.destinations is not None:
+                self._write_ahead(pending)
+        except (OSError, ValueError):
+            if self.destinations is None:
+                raise
+            return _unrecorded()
 
         fault = self.faults.pick(record["action"], record.get("target")) if self.faults else None
         if fault is not None:
@@ -235,10 +285,11 @@ class SentinelProxy:
             elif fault.get("kind") in ("error", "malformed"):
                 return self._synthetic(pending, fault)
 
-        forward = [(k, v) for k, v in headers.items() if k.lower() not in _HOP_BY_HOP]
+        forward = [(k, v) for k, v in headers.items()
+                   if k.lower() not in _HOP_BY_HOP | _OWN_HEADERS]
         pending.upstream_started = time.perf_counter()
         try:
-            request = self._client.build_request(method, self.upstream + path,
+            request = self._client.build_request(method, upstream + path,
                                                  headers=forward, content=body)
             response = self._client.send(request, stream=True)
         except httpx.HTTPError as exc:
@@ -286,6 +337,7 @@ class SentinelProxy:
                 document = json.loads(body)
             except (UnicodeDecodeError, json.JSONDecodeError):
                 document = None
+        unreadable = None if self.destinations is None else _unreadable(headers, body)
         action, target = _classify(method, path, document)
         record: dict[str, Any] = {
             "schema": 1,
@@ -299,6 +351,8 @@ class SentinelProxy:
         }
         if target:
             record["target"] = target
+        if unreadable:
+            record["extra"]["unreadable"] = unreadable
         kept = pick(document, self.keep) if isinstance(document, (dict, list)) else {}
         if kept:
             record["args"]["value"] = kept
@@ -316,7 +370,7 @@ class SentinelProxy:
 
     def _key(self, record: dict[str, Any]) -> tuple:
         return (json.dumps(record.get("actorChain")), record.get("target"),
-                record["args"]["digest"])
+                record["args"]["digest"], record["extra"].get("destination"))
 
     def _phase(self, record: dict[str, Any], headers: dict[str, str]) -> tuple[str, str]:
         declared = headers.get("x-opaas-phase", "").strip().lower()
@@ -358,7 +412,12 @@ class SentinelProxy:
                     self._last_failure_in_trace[trace] = str(record.get("target"))
                 else:
                     self._last_failure_in_trace.pop(trace, None)
-        self._append(record)
+        try:
+            self._append(record, remembered=pending.ahead)
+        except (OSError, ValueError):
+            if self.destinations is None:
+                raise
+            self.unwritten += 1
         done = time.perf_counter()
         upstream_ms = ((ended - pending.upstream_started) * 1000
                        if pending.upstream_started is not None else 0.0)
@@ -366,10 +425,20 @@ class SentinelProxy:
         with self._lock:
             self.overhead_ms.append(round(overhead, 3))
 
-    def _append(self, record: dict[str, Any]) -> None:
-        self.log.append(record)
+    def _write_ahead(self, pending: _Pending) -> None:
+        record = pending.record
+        self.log.append({**record, "id": uuid.uuid4().hex,
+                         "extra": {**record["extra"], "writeAheadOf": record["id"]}})
+        # In the history from now on: a policy counts what is still on its way.
         with self._lock:
             self._history.append(record)
+        pending.ahead = True
+
+    def _append(self, record: dict[str, Any], *, remembered: bool = False) -> None:
+        self.log.append(record)
+        if not remembered:
+            with self._lock:
+                self._history.append(record)
         for decision in record.get("policyDecisions", []):
             if decision["verdict"] in (VIOLATE, UNDECIDABLE) and self.alert:
                 self.alert({"event": record["id"], "target": record.get("target"), **decision})
@@ -379,8 +448,13 @@ class SentinelProxy:
     def _decide(self, record: dict[str, Any], *, enforce: bool = False,
                 skip: set[str] = frozenset()) -> list[dict[str, Any]]:
         """Each policy's verdict *for this event*, given what came before it."""
+        if record["extra"].get("entry"):
+            return []
         with self._lock:
             history = list(self._history)
+        # Only what came before: a request written ahead is in the history already.
+        history = history[:next((i for i, seen in enumerate(history) if seen is record),
+                                len(history))]
         decisions = []
         for policy in self.policies:
             if (enforce and policy.enforce == "observe") or policy.id in skip:
@@ -388,10 +462,14 @@ class SentinelProxy:
             verdict = decide(policy, [*history, record])
             mine = record["id"] in verdict.events
             outcome = verdict.verdict if mine else "comply"
+            missing = verdict.missing
+            if outcome == "comply" and record["extra"].get("unreadable"):
+                # What it asks for cannot be told, so neither can whether it complies (N1).
+                outcome, missing = UNDECIDABLE, ["body"]
             decision: dict[str, Any] = {"policy": policy.id, "verdict": outcome,
                                         "decidedAt": utcnow_iso(), "mode": self.mode}
             if outcome == UNDECIDABLE:
-                decision["missing"] = verdict.missing
+                decision["missing"] = missing
             decisions.append(decision)
         return decisions
 
@@ -487,6 +565,42 @@ class SentinelProxy:
     def close(self) -> None:
         self.log.seal()
         self._client.close()
+
+
+def _unrecorded() -> ProxyResponse:
+    body = json.dumps({"error": {"message": "Refused: the event log cannot be written, so "
+                                 "nothing is forwarded.", "type": "sentinel_log"}}).encode()
+    return ProxyResponse(503, [("Content-Type", "application/json")], iter([body]))
+
+
+def _unreadable(headers: Mapping[str, str], body: bytes) -> str | None:
+    """Why a request's body cannot be read as the one action it asks for, or None.
+
+    A server downstream may understand what this cannot: decompress it, run each
+    call of a batch, or take another value of a repeated key.
+    """
+    if not body:
+        return None
+    if headers.get("content-encoding", "identity").strip().lower() != "identity":
+        return "the body is encoded"
+    if len(body) > _PARSE_LIMIT:
+        return "the body is too large to read"
+
+    def once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        keys = dict(pairs)
+        if len(keys) != len(pairs):
+            raise ValueError
+        return keys
+
+    try:
+        document = json.loads(body, object_pairs_hook=once)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return "the body is not JSON with each key once"
+    if not isinstance(document, dict):
+        return "the body is not one JSON object"
+    if document.get("method") == "tools/call" and not document.get("jsonrpc"):
+        return "a tool call without its JSON-RPC version"
+    return None
 
 
 def _classify(method: str, path: str, document: Any) -> tuple[str, str | None]:

@@ -12,9 +12,9 @@
 
 ## 3. The decision point
 
-- [ ] 3.1 Give the sentinel proxy a destination per request, recorded in the event and matchable by a policy, with one history across destinations; verify with an injected transport
-- [ ] 3.2 Make the gateway name the destination itself, drop the agent's own header, serve the routes to the agent only, and serve the entry; verify with the gateway's tests
-- [ ] 3.3 Refuse a request whose event cannot be written; verify with a log that fails
+- [x] 3.1 Give the sentinel proxy a destination per request, recorded in the event and matchable by a policy, with one history across destinations; verify with an injected transport
+- [x] 3.2 Make the gateway name the destination itself, drop the agent's own header, serve the routes to the agent only, and serve the entry; verify with the gateway's tests
+- [x] 3.3 Refuse a request whose event cannot be written; verify with a log that fails
 
 ## 4. The command, the example and the documents
 
