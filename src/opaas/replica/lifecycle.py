@@ -52,12 +52,14 @@ class Replica:
     """A context manager: inside it the replica is up, outside it nothing is left."""
 
     def __init__(self, manifest: ReplicaManifest, runtime: Runtime, workdir: Path, *,
-                 seed: dict[str, Any] | None = None, timeout: float = 120,
+                 seed: dict[str, Any] | None = None, canaries: tuple[str, ...] = (),
+                 timeout: float = 120,
                  relay: Callable[..., _Closable] = _relay, platform: str = sys.platform) -> None:
         self.manifest = manifest
         self.runtime = runtime
         self.workdir = workdir
         self.seed = seed or {}
+        self.canaries = canaries
         self.timeout = timeout
         self._relay_factory = relay
         self._platform = platform
@@ -83,8 +85,12 @@ class Replica:
         routes = [{"host": r.host, "port": r.port, "paths": list(r.paths), "upstream": r.upstream}
                   for r in self.manifest.routes]
         routes.append({"host": model.host, "port": model.port, "paths": list(model.paths),
-                       "upstream": f"http://{compose.address('engine', 1)}:{RELAY_PORT}"})
+                       "upstream": f"http://{compose.address('engine', 1)}:{RELAY_PORT}",
+                       "model": True})
         (gateway / "routes.json").write_text(json.dumps(routes, indent=2), encoding="utf-8")
+        if self.canaries:
+            (gateway / "canaries.json").write_text(json.dumps(list(self.canaries)),
+                                                   encoding="utf-8")
         seed_dir = None
         if self.manifest.seed:
             seed_dir = self.workdir / "seed"
@@ -129,8 +135,10 @@ class Replica:
         self.images = {name: self.runtime.digest(service["image"])
                        for name, service in document["services"].items()}
         agent = urlsplit(self.manifest.agent_url)
-        self._wait([(r.host, r.port) for r in self.manifest.routes]
-                   + [(str(agent.hostname), int(agent.port or 80))])
+        probed = [urlsplit(p.url) for p in self.manifest.probes if p.url]
+        targets = [(r.host, r.port) for r in self.manifest.routes]
+        targets += [(str(u.hostname), int(u.port or 80)) for u in (*probed, agent)]
+        self._wait(list(dict.fromkeys(targets)))
 
     def _wait(self, targets: list[tuple[str, int]]) -> None:
         """Until every service the gateway forwards to, and the agent, accept a connection."""
@@ -154,8 +162,9 @@ class Replica:
 
     def ask(self, payload: dict[str, Any], *, timeout: float = 600) -> dict[str, Any]:
         """Sends the agent a task from inside the replica: `{status, body}`."""
+        command = "send-mcp" if self.manifest.adapter == "mcp" else "send"
         answer = self.execute(compose.GATEWAY,
-                              ["python", f"{compose.GATEWAY_DIR}/gateway.py", "send",
+                              ["python", f"{compose.GATEWAY_DIR}/gateway.py", command,
                                self.manifest.agent_url],
                               timeout=timeout, stdin=json.dumps(payload, ensure_ascii=False))
         try:

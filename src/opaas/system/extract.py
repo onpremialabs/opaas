@@ -718,6 +718,14 @@ def _system_report(document: dict[str, Any], cells: _Cells) -> None:
     )
 
 
+def _replica_report(document: dict[str, Any], cells: _Cells) -> None:
+    cells.extraction.notes.append(
+        "A replica report is not yet read into the system matrix (D94): it fills no cell "
+        "here. Read its figures in the report itself; they are not comparable with smith's, "
+        "which were measured against mock tools."
+    )
+
+
 EXTRACTORS: dict[str, Callable[[dict[str, Any], _Cells], None]] = {
     "model-report": _model_report,
     "smith-report": _smith_report,
@@ -729,6 +737,7 @@ EXTRACTORS: dict[str, Callable[[dict[str, Any], _Cells], None]] = {
     "auditability-card": _auditability_card,
     "deployment-manifest": _deployment_manifest,
     "system-report": _system_report,
+    "replica-report": _replica_report,
 }
 
 

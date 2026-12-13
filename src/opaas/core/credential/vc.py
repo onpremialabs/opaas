@@ -64,6 +64,9 @@ EVIDENCE_KINDS = (
     #: The system audit's report (D60): every member by hash, the measurements read
     #: from them, the composition declared and observed.
     "system-report",
+    #: A real agent's runs in a disposable replica (D94): measured against real test
+    #: services, so never compared with a smith report measured against mocks.
+    "replica-report",
 )
 #: 90 days (D28). A new driver, engine release or quantization changes the
 #: result even when the model is the same, and on-prem stacks update faster

@@ -22,7 +22,8 @@ FORMAT = 1
 ADAPTERS = ("http", "mcp")
 
 _TOP_LEVEL = frozenset({"format", "id", "compose", "agent", "model", "routes", "seed",
-                        "scenarios"})
+                        "scenarios", "probes"})
+_OPTIONAL = frozenset({"seed", "probes"})
 #: A service or host name, as compose and `/etc/hosts` both take it.
 _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 
@@ -36,6 +37,17 @@ class Route:
     paths: tuple[str, ...]
     #: Where the gateway forwards to: the service itself, or the engine's URL.
     upstream: str
+
+
+@dataclass(frozen=True, slots=True)
+class Probe:
+    """How one piece of the replica's state is read: a command or an HTTP GET, as JSON."""
+
+    name: str
+    #: The service the command runs in; None when `url` is read from the gateway.
+    service: str | None = None
+    command: tuple[str, ...] = ()
+    url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +67,7 @@ class ReplicaManifest:
     seed: dict[str, str]
     #: Scenario patterns, relative to `base`. The agent must never see these files.
     scenarios: tuple[str, ...]
+    probes: tuple[Probe, ...] = ()
 
     def scenario_files(self) -> list[Path]:
         return sorted({p.resolve() for pattern in self.scenarios
@@ -92,6 +105,35 @@ def _paths(value: Any, where: str) -> tuple[str, ...]:
     return tuple(value)
 
 
+def _probes(value: Any, agent: str) -> tuple[Probe, ...]:
+    """The declared probes. None of them may ask the agent."""
+    if not isinstance(value, dict):
+        raise ReplicaError("'probes' maps a name to a 'url', or to a 'service' and "
+                           "a 'command'.")
+    never = "an outcome is never taken from what the agent says."
+    probes = []
+    for name, raw in sorted(value.items()):
+        where = f"probes.{_name(name, 'A probe name')}"
+        if isinstance(raw, dict) and set(raw) == {"url"}:
+            url = urlsplit(str(raw["url"]))
+            if url.scheme != "http" or not url.hostname or url.port is None:
+                raise ReplicaError(f"{where}.url must be http://<service>:<port>/<path>.")
+            if url.hostname == agent:
+                raise ReplicaError(f"{where} reads the agent: {never}")
+            probes.append(Probe(name, url=str(raw["url"])))
+            continue
+        entry = _object(raw, where, ("service", "command"))
+        service = _name(entry["service"], f"{where}.service")
+        command = entry["command"]
+        if service == agent:
+            raise ReplicaError(f"{where} runs in the agent: {never}")
+        if not (isinstance(command, list) and command
+                and all(isinstance(c, str) for c in command)):
+            raise ReplicaError(f"{where}.command must be a list of strings.")
+        probes.append(Probe(name, service=service, command=tuple(command)))
+    return tuple(probes)
+
+
 def parse_manifest(document: Any, base: Path) -> ReplicaManifest:
     """Validates a `replica.json` document found in `base`."""
     if not isinstance(document, dict):
@@ -99,7 +141,7 @@ def parse_manifest(document: Any, base: Path) -> ReplicaManifest:
     if unknown := sorted(set(document) - _TOP_LEVEL):
         raise ReplicaError(f"Unknown key(s) {', '.join(unknown)}. A replica manifest takes: "
                            f"{', '.join(sorted(_TOP_LEVEL))}.")
-    if missing := sorted(_TOP_LEVEL - {"seed"} - set(document)):
+    if missing := sorted(_TOP_LEVEL - _OPTIONAL - set(document)):
         raise ReplicaError(f"A replica manifest needs {', '.join(missing)}.")
     if document["format"] != FORMAT:
         raise ReplicaError(f"'format' must be {FORMAT}, got {document['format']!r}.")
@@ -154,7 +196,7 @@ def parse_manifest(document: Any, base: Path) -> ReplicaManifest:
         id=_name(document["id"], "'id'"), base=base.resolve(), compose=compose,
         agent_service=service, adapter=agent["adapter"], agent_url=str(agent["url"]),
         model=model_route, engine=str(model["upstream"]), routes=tuple(routes), seed=dict(seed),
-        scenarios=tuple(scenarios))
+        scenarios=tuple(scenarios), probes=_probes(document.get("probes") or {}, service))
 
 
 def load_manifest(path: Path) -> ReplicaManifest:
@@ -165,4 +207,5 @@ def load_manifest(path: Path) -> ReplicaManifest:
     return parse_manifest(document, path.resolve().parent)
 
 
-__all__ = ["ADAPTERS", "FORMAT", "ReplicaManifest", "Route", "load_manifest", "parse_manifest"]
+__all__ = ["ADAPTERS", "FORMAT", "Probe", "ReplicaManifest", "Route", "load_manifest",
+           "parse_manifest"]
