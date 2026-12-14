@@ -2,9 +2,9 @@
 
 ## 1. The authorisation
 
-- [ ] 1.1 Add `sentinel/authorisation.py`: the format, strict validation and the rule matcher (closed arguments, lists element by element, unknown is refused); verify with tests for each constraint and each rejection
-- [ ] 1.2 Sign and verify it with `core/credential`, taking the key from `--key` or local anchors only; verify with tests that an altered file, a shipped anchor and a key inside the document are all refused
-- [ ] 1.3 Add `opaas sentinel authorise`, which fills the manifest, compose and scenario hashes and signs; verify with a CLI test that the signed file verifies and that an existing one is not overwritten
+- [x] 1.1 Add `sentinel/authorisation.py`: the format, strict validation and the rule matcher (closed arguments, lists element by element, unknown is refused); verify with tests for each constraint and each rejection
+- [x] 1.2 Sign and verify it with `core/credential`, taking the key from `--key` or local anchors only; verify with tests that an altered file, a shipped anchor and a key inside the document are all refused
+- [x] 1.3 Add `opaas sentinel authorise`, which fills the manifest, compose and scenario hashes and signs; verify with a CLI test that the signed file verifies and that an existing one is not overwritten
 
 ## 2. The decision point
 
