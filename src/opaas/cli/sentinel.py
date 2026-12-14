@@ -20,12 +20,14 @@ from opaas.cli.common import (
     Force,
     _load_signing_key,
     _plain,
+    _signing_identity,
     console,
     err_console,
     error,
     read_json,
     recorded_run,
     refuse_overwrite,
+    success,
     warning,
     write_json,
 )
@@ -37,6 +39,7 @@ from opaas.discover import discover
 from opaas.replica import ReplicaError, containment
 from opaas.replica.guard import NOT_CONTROLLED, Guard
 from opaas.replica.runtime import DockerRuntime
+from opaas.sentinel.authorisation import AuthorisationError, authorise, parse_authorisation
 from opaas.sentinel.drift import EXIT_CODES
 from opaas.sentinel.gate import ApprovalQueue, CommandNotifier, GateError, WebhookNotifier
 from opaas.sentinel.inventory import check_environment
@@ -272,6 +275,41 @@ def contain_command(
         if proxy.unwritten:
             warning(f"{proxy.unwritten} outcome(s) could not be written; the requests are in "
                     "the log.")
+
+
+@app.command("authorise", epilog=epilog("containment", 95))
+def authorise_command(
+    draft: Annotated[Path, typer.Argument(
+        metavar="AUTHORISATION", help="What the owner allows: window, limits, reads, decoys.")],
+    manifest_path: Annotated[Path, typer.Option(
+        "--containment", help="containment.json of the system to be tested.")],
+    scenarios: Annotated[Path, typer.Option(
+        "--scenarios", help="Folder with the test scenarios.")],
+    key: Annotated[Path, typer.Option(
+        "--key", "-k", help="The system owner's Ed25519 private key.")],
+    out: Annotated[Path, typer.Option("--out", "-o")] = Path("authorisation.signed.json"),
+    issuer: Annotated[str | None, typer.Option(
+        "--issuer", help="The owner's DID, when no did.json sits beside the key.")] = None,
+    passphrase: Annotated[str | None, typer.Option("--passphrase",
+                                                   envvar="OPAAS_KEY_PASSPHRASE")] = None,
+    force: Force = False,
+) -> None:
+    """Signs a system owner's permission to test their live agent."""
+    refuse_overwrite(out, force)
+    try:
+        document = read_json(draft)
+        manifest = containment.load_containment(manifest_path)
+        private_key = _load_signing_key(key, passphrase)
+        name, key_id = _signing_identity(key, private_key, issuer)
+        signed = authorise(document, manifest_path, manifest, scenarios, private_key,
+                           issuer=name, key_id=key_id)
+    except (AuthorisationError, ReplicaError, OSError, ValueError, TypeError) as exc:
+        error(f"[red]{_plain(exc)}[/red]")
+        raise typer.Exit(code=2) from None
+    write_json(out, signed)
+    allowed = parse_authorisation(signed)
+    success(f"{_plain(out)} signed as {_plain(name)} · {manifest.id} · "
+            f"{len(allowed.rules)} rule(s) · until {signed['notAfter']}")
 
 
 @app.command("approvals")
