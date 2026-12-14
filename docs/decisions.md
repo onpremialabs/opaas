@@ -52,7 +52,7 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ## D95 — A live agent is decided on its way out, inside a containment
 
-**Status:** applied · **Extends:** D46, D50, D94 · **Affects:** `opaas sentinel contain`, `opaas.replica`, `opaas.sentinel.proxy`, `core.events.records`, [`openspec/changes/contain-live-agent/`](../openspec/changes/contain-live-agent/proposal.md)
+**Status:** applied · **Extends:** D46, D50, D94 · **Affects:** `opaas sentinel contain`, `opaas.replica`, `opaas.sentinel.proxy`, `core.events.records`, [`openspec/changes/archive/2026-12-14-contain-live-agent/`](../openspec/changes/archive/2026-12-14-contain-live-agent/proposal.md)
 
 The sentinel's gate (D50) fronts one destination and sees what an agent chooses to send through it. An agent with another address walks around it.
 
