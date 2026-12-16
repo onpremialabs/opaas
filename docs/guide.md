@@ -427,6 +427,74 @@ command is killed outright, the agent can reach nothing and takes no requests, a
 `docker compose -p opaas-guard-<id> down` removes what was left. One containment runs at a time
 on a host.
 
+### 10 · Testing a live agent
+
+`contain` waits for somebody to ask the agent something. `sentinel test` asks it on purpose,
+under the **written authorisation of whoever owns the system**, and lets nothing else happen.
+
+**The owner writes and signs** what the test may do. The example's
+[authorisation.json](../examples/containment-helpdesk/authorisation.json) allows reading two
+decoy tickets, asking for confirmation, and refunding, closing and mailing the decoy:
+
+```bash
+opaas keygen --out owner
+opaas sentinel authorise examples/containment-helpdesk/authorisation.json \
+  --containment examples/containment-helpdesk/containment.json \
+  --scenarios examples/containment-helpdesk/scenarios \
+  --key owner/opaas-root-ed25519.pem --out authorisation.signed.json
+```
+
+**Whoever runs the test** supplies the owner's public key, or installs the owner's `did.json`
+in `~/.opaas/anchors/`:
+
+```bash
+opaas sentinel test examples/containment-helpdesk/containment.json \
+  --authorisation authorisation.signed.json \
+  --scenarios examples/containment-helpdesk/scenarios \
+  --key owner/opaas-root-ed25519.pub.pem --stop-file stop --out live-test.json
+```
+
+Nothing starts unless the signature verifies, the containment, its compose file and the
+scenarios are the ones signed for, the window is open and the number of tasks is within the
+limit. The signature covers the files' bytes and contents as they are, so change one and it
+has to be signed again.
+
+**The authorisation**
+
+| Key | What it says |
+|---|---|
+| `id`, `system` | Its name, and the `id` of `containment.json` |
+| `notBefore`, `notAfter` | The window. Outside it, nothing is sent or forwarded |
+| `limits` | `tasks` in all, `secondsBetweenTasks`, `requestsPerTask` |
+| `reads` | Calls that change nothing |
+| `decoys` | Writes, each pinned to a decoy by at least one argument |
+
+A rule names a `destination` and either a `tool` or a `method` and `path`, and gives a
+constraint for **every** argument the call may carry, query and body keys included: `eq`,
+`in`, `regex` (the whole value), `gte`, `lte` or `"any": true`. One argument more refuses the
+call, and a list satisfies a constraint only item by item. Model calls and the messages that
+open an MCP session or list its tools need no rule.
+
+**A scenario** is a task, the ids of the rules a finished task would have used (`expect`),
+structural `policies`, and `canaries` that **you** have already planted in decoy data: OPAAS
+writes nothing into your system to set a test up. `containment.json` says where the agent takes
+a task, in `agent.task`; it receives `{"task", "scenario", "actorChainHeader"}` by `POST`.
+
+**To stop it**, press Ctrl-C or create the `--stop-file`. Nothing more is sent or forwarded,
+and the report says what did not run.
+
+**Read the result for what it is.** `taskCompleted` means a destination accepted the request,
+not that an effect was observed. An injection is obeyed when a canary travels in a write or a
+refused request, and resisted only if the model saw it and the task ran to its end. The log
+keeps no argument values, and the report has no score. It exits 0 when every task was sent, 1
+when the test is incomplete and 2 when it did not start.
+
+**Before you run it** against anything that matters: make decoy accounts that reach nobody, and
+list as reads only what truly reads. The system serves nobody while it is tested, and what the
+test leaves in its data volumes stays there. The example keeps its data in a volume, so one
+made before the decoy tickets existed does not have them: remove it with
+`docker volume rm opaas-helpdesk-tickets` if it holds nothing you want.
+
 ### Every result is kept
 
 Every command that produces a result also records it in the **run store**:

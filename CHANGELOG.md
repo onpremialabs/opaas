@@ -10,6 +10,19 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Added — a live agent tested under its owner's authorisation (D96)
+
+`opaas sentinel authorise` signs what a test may do, and `opaas sentinel test` runs it against
+the contained agent: only declared reads and writes to decoys leave, a stop signal or file ends
+it, and a `live-test` report says what destinations accepted and what was refused. No effect is
+observed and there is no score. `containment.json` takes an optional `agent.task`, and
+`examples/containment-helpdesk/` gains decoy data, scenarios and an authorisation.
+
+*Upgrading:* a volume of that example made before has no decoy tickets.
+
+A containment now says it is ready only once the gateway takes requests: one sent the moment
+it started could be answered `502`.
+
 ### Added — a real agent audited in a disposable replica (D94)
 
 `opaas replica run <replica.json>` runs an agent with its own harness and test

@@ -537,6 +537,23 @@ def steps(runtime: FakeRuntime) -> list[str]:
     return [asked[0] for asked in runtime.asked]
 
 
+def test_it_is_ready_only_once_the_gateway_takes_requests_too(project):
+    """A test posts its first task at once: the way in has to be listening by then."""
+    asked = []
+
+    class Waited(FakeRuntime):
+        def execute(self, project, compose_file, service, argv, timeout, stdin=None):
+            asked.extend(argv[4:])
+            return super().execute(project, compose_file, service, argv, timeout, stdin)
+
+    with guard(project, Waited(), entry=False):
+        pass
+
+    gateway = compose.address("engine", 10, containment.BASE_SUBNET)
+    assert {"agent:8000", "tools:9000", f"{gateway}:{containment.ENTRY_PORT}",
+            f"{gateway}:{containment.ENTRY_PORT + 1}"} <= set(asked)
+
+
 def test_without_the_entry_only_the_decider_listens(project):
     """A test sends its tasks itself: nobody else is to reach the agent meanwhile."""
     runtime = FakeRuntime()

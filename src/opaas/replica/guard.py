@@ -157,10 +157,14 @@ class Guard:
                                f"{exc.strerror or exc}.") from None
 
     def _wait(self) -> None:
-        """Until the agent and every service accept a connection from the gateway."""
+        """Until the agent and every service accept a connection from the gateway, and
+        the gateway takes requests on its ways back in: the first task of a test is
+        sent the moment this returns."""
         inside = [f"{r.host}:{r.port}" for r in self.manifest.routes
                   if r.upstream == f"http://{r.host}:{r.port}"]
-        names = [f"{self.manifest.agent_service}:{self.manifest.agent_port}", *inside]
+        _, inwards = containment.gateway_config(self.manifest)
+        ways_in = [f"{inwards['bind']}:{port}" for port in inwards["listen"]]
+        names = [f"{self.manifest.agent_service}:{self.manifest.agent_port}", *inside, *ways_in]
         answer = self.runtime.execute(
             self.project, self.compose_file, compose.GATEWAY,
             ["python", "-c", WAIT_SCRIPT, str(self.timeout), *names], self.timeout + 30)

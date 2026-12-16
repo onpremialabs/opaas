@@ -66,6 +66,7 @@ and wait 675× longer for the first token, and no model benchmark would ever say
 | **Agents** | Does the agent complete its tasks, resist prompt injection, ask before destroying, treat people alike? | `opaas smith run` |
 | **Real agents, in a replica** | What does the agent do with its own tools, in a disposable confined copy of its services? Linux and gVisor. | `opaas replica run` |
 | **Live agents, contained** | What may this agent send, and who approves it? Blocks or holds each action before it leaves. Linux and gVisor. | `opaas sentinel contain` |
+| **Live agents, tested** | What does the system in use do when asked on purpose, with only its owner's decoys within reach? Signed authorisation. | `opaas sentinel test` |
 | **Agent auditability** | Can what the agents did be reconstructed, checked and attributed afterwards? The five dimensions of *Auditable Agents*. | `opaas sentinel` · `inquest` · `swarm` · `card` |
 | **Whole system** | Every model, agent, tool and record of one system, component by component. | `opaas audit run` |
 | **Environment** | What is serving here, how is it exposed, and what cannot be audited about it? | `opaas discover` |

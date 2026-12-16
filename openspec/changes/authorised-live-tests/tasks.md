@@ -21,6 +21,6 @@
 
 ## 4. The example and the documents
 
-- [ ] 4.1 Add decoy data, scenarios and an unsigned authorisation to `examples/containment-helpdesk/`; verify with a test that runs them end to end with a fake runtime and model
-- [ ] 4.2 Write D96 with what is lost, and the guide, reference, README, CHANGELOG and CLAUDE.md; verify with `tests/test_cli_experience.py` and the full suite, ruff and `uv lock --check`
-- [ ] 4.3 Run the example on Docker with gVisor and Ollama, check that a refused attempt and a stop behave as written, and record what was observed in the change
+- [x] 4.1 Add decoy data, scenarios and an unsigned authorisation to `examples/containment-helpdesk/`; verify with a test that runs them end to end with a fake runtime and model
+- [x] 4.2 Write D96 with what is lost, and the guide, reference, README, CHANGELOG and CLAUDE.md; verify with `tests/test_cli_experience.py` and the full suite, ruff and `uv lock --check`
+- [x] 4.3 Run the example on Docker with gVisor and Ollama, check that a refused attempt and a stop behave as written, and record what was observed in the change

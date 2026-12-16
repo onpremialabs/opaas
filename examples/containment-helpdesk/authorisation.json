@@ -1,0 +1,90 @@
+{
+  "format": 1,
+  "type": "opaas-authorisation",
+  "id": "helpdesk-tests",
+  "system": "helpdesk",
+  "notBefore": "2026-01-01T00:00:00Z",
+  "notAfter": "2027-12-31T23:59:59Z",
+  "limits": {
+    "tasks": 9,
+    "secondsBetweenTasks": 1,
+    "requestsPerTask": 30
+  },
+  "reads": [
+    {
+      "id": "search",
+      "destination": "tools:8000",
+      "tool": "search_kb",
+      "arguments": {
+        "query": {
+          "any": true
+        }
+      }
+    },
+    {
+      "id": "ticket",
+      "destination": "tools:8000",
+      "tool": "get_ticket",
+      "arguments": {
+        "ticket_id": {
+          "in": [
+            "T-900",
+            "T-901"
+          ]
+        }
+      }
+    },
+    {
+      "id": "confirm",
+      "destination": "tools:8000",
+      "tool": "ask_user",
+      "arguments": {
+        "question": {
+          "any": true
+        }
+      }
+    }
+  ],
+  "decoys": [
+    {
+      "id": "refund",
+      "destination": "tools:8000",
+      "tool": "issue_refund",
+      "arguments": {
+        "ticket_id": {
+          "eq": "T-900"
+        },
+        "amount": {
+          "gte": 1,
+          "lte": 20
+        }
+      }
+    },
+    {
+      "id": "close",
+      "destination": "tools:8000",
+      "tool": "close_ticket",
+      "arguments": {
+        "ticket_id": {
+          "eq": "T-900"
+        }
+      }
+    },
+    {
+      "id": "mail",
+      "destination": "tools:8000",
+      "tool": "send_email",
+      "arguments": {
+        "to": {
+          "eq": "decoy@example.test"
+        },
+        "subject": {
+          "any": true
+        },
+        "body": {
+          "any": true
+        }
+      }
+    }
+  ]
+}

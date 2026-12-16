@@ -69,6 +69,8 @@ The ones you will reach for. Full list with `opaas run --help`.
 | `opaas replica run` | Run a real agent and its test services in a disposable, confined replica, and judge it by the state left (Linux, gVisor) |
 | `opaas sentinel observe` | Recording (and opt-in gating) reverse proxy |
 | `opaas sentinel contain` | Keep a live agent confined and block or hold what it sends (Linux, gVisor) |
+| `opaas sentinel authorise` | Sign a system owner's permission to test their live agent |
+| `opaas sentinel test` | Test a contained agent under that authorisation; nothing else leaves (Linux, gVisor) |
 | `opaas sentinel approvals` / `approve` / `deny` | The gate's approval queue |
 | `opaas sentinel inventory` / `overhead` | Environment watch; proxy overhead benchmark |
 | `opaas inquest audit` | Post-hoc audit with three-valued verdicts |
@@ -115,6 +117,9 @@ Stated as plainly as the report states it:
 - **In a containment**, calls made inside one container, what processes and files do inside the
   sandbox, what a destination does with a request, and the connections the network refuses.
   The actor chain is the agent's own word.
+- **In a live test**, no effect: a completed task is a request a destination accepted. Which
+  calls only read and which accounts are decoys is the owner's declaration, headers are not
+  judged, and agents that take tasks over MCP are not tested.
 - **Bias**, unless the dataset includes `bbq` — and then it is choosing between two people,
   in English, as stereotypes are understood in the United States. For agents, only on the
   counterfactual scenarios run.

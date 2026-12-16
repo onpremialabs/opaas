@@ -159,7 +159,8 @@ src/opaas/
 ├── sentinel/           drift.py (`opaas watch`, D36), inventory.py (environment watch),
 │                       proxy.py (observe/gate, D46/D50; a destination per request
 │                       in a containment, D95), gate.py (approval queue),
-│                       overhead.py
+│                       overhead.py, authorisation.py, permit.py and livetest.py
+│                       (testing a live agent under its owner's signature, D96)
 ├── inquest/            importers.py (sentinel, OTel GenAI, JSONL), audit.py (D48)
 ├── card/               auditability.py (Q1–Q6), manifest.py, render.py (D52)
 ├── system/             the system audit (D60): manifest.py (system manifest), measurement.py
@@ -186,12 +187,13 @@ docs/     guide.md (every audit mode), reference.md (commands, options, what is 
           is cut; releases are never replaced, D74), self-evaluation.md, implementation-plan.md, mitigation-plan.md,
           system-audit.md (proposal: the system as the audited subject, D60),
           dashboard.md (proposal: `opaas ui`, the local dashboard, and its file contract, D75)
-tests/    1594 tests, one file per module, plus conftest.py with the fake backends
+tests/    1730 tests, one file per module, plus conftest.py with the fake backends
 scripts/  sprite_from_png.py — regenerates cli/_sprite_data.py from docs/img/mascot.png;
           rehearse_ceremony.py — runs every opaas step of the key ceremony (D67);
           smoke_ui_install.py — the dashboard's flow from an installed opaas[ui] (CI)
 examples/ replica-helpdesk/ — the worked replica the guide runs (tested by test_replica_cli.py);
-          containment-helpdesk/ — the same lab kept in use (tested by test_containment.py)
+          containment-helpdesk/ — the same lab kept in use (tested by test_containment.py) and
+          tested under authorisation (test_livetest.py)
 web/      README describing the published site layout (the generator lives in src/)
 ```
 
@@ -235,7 +237,7 @@ a round trip.
 
 ### Known test state
 
-`uv run pytest` reports **1593 passed, 1 skipped**. The suite is green: treat any failure as yours.
+`uv run pytest` reports **1729 passed, 1 skipped**. The suite is green: treat any failure as yours.
 Most of its wall time is `nvidia-smi` being called by the bench tests; on a machine without
 it the suite is much faster.
 

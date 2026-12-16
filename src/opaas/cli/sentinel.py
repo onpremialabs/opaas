@@ -296,7 +296,7 @@ def contain_command(
                     "the log.")
 
 
-@app.command("authorise", epilog=epilog("containment", 95))
+@app.command("authorise", epilog=epilog("live-test", 96))
 def authorise_command(
     draft: Annotated[Path, typer.Argument(
         metavar="AUTHORISATION", help="What the owner allows: window, limits, reads, decoys.")],
@@ -353,7 +353,7 @@ def _stopping(permit: Permit) -> Iterator[None]:
             signal.signal(name, handler)
 
 
-@app.command("test", epilog=epilog("containment", 95))
+@app.command("test", epilog=epilog("live-test", 96))
 def test_command(
     ctx: typer.Context,
     manifest_path: Annotated[Path, typer.Argument(
