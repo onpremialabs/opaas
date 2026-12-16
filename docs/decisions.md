@@ -52,7 +52,7 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ## D96 — A live agent is tested only under its owner's signed authorisation
 
-**Status:** applied · **Extends:** D94, D95 · **Affects:** `opaas sentinel authorise`, `opaas sentinel test`, `opaas.sentinel.authorisation`, `opaas.sentinel.permit`, `opaas.sentinel.livetest`, `containment.json` (`agent.task`), the `live-test` evidence kind, [`openspec/changes/authorised-live-tests/`](../openspec/changes/authorised-live-tests/proposal.md)
+**Status:** applied · **Extends:** D94, D95 · **Affects:** `opaas sentinel authorise`, `opaas sentinel test`, `opaas.sentinel.authorisation`, `opaas.sentinel.permit`, `opaas.sentinel.livetest`, `containment.json` (`agent.task`), the `live-test` evidence kind, [`openspec/changes/archive/2026-12-16-authorised-live-tests/`](../openspec/changes/archive/2026-12-16-authorised-live-tests/proposal.md)
 
 A containment decides whatever a live agent happens to be asked. Testing the system on purpose needs tasks that cannot cause a real effect, and something showing that its owner agreed.
 
