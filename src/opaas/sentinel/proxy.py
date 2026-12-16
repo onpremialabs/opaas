@@ -417,6 +417,9 @@ class SentinelProxy:
             if kept:
                 record["output"]["value"] = kept
         record["extra"]["status"] = pending.status
+        if (record["extra"].get("permit") or {}).get("kind") in ("read", "decoy"):
+            record["extra"]["accepted"] = _accepted(
+                pending, mcp=(record["args"].get("value") or {}).get("method") == "tools/call")
         if error:
             record["error"] = error
         if pending.upstream_started is not None:
@@ -587,6 +590,32 @@ class SentinelProxy:
     def close(self) -> None:
         self.log.seal()
         self._client.close()
+
+
+def _accepted(pending: _Pending, *, mcp: bool) -> bool | None:
+    """Whether a destination took an authorised call. None when its answer cannot be read.
+
+    An MCP server says no inside a successful HTTP answer, so its body is read.
+    """
+    if pending.status is None or not 200 <= pending.status < 300:
+        return False
+    if not mcp:
+        return True
+    if pending.content_encoding or pending.truncated:
+        return None
+    try:
+        documents = [json.loads(pending.buffer)]
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        documents = _stream_chunks(bytes(pending.buffer))
+    for document in documents:
+        if not isinstance(document, dict):
+            continue
+        result = document.get("result")
+        if "error" in document or (isinstance(result, dict) and result.get("isError")):
+            return False
+        if "result" in document:
+            return True
+    return None
 
 
 def _unrecorded() -> ProxyResponse:

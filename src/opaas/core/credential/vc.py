@@ -67,6 +67,8 @@ EVIDENCE_KINDS = (
     #: A real agent's runs in a disposable replica (D94): measured against real test
     #: services, so never compared with a smith report measured against mocks.
     "replica-report",
+    #: Tests of a live agent under its owner's authorisation: what left, never an effect.
+    "live-test",
 )
 #: 90 days (D28). A new driver, engine release or quantization changes the
 #: result even when the model is the same, and on-prem stacks update faster

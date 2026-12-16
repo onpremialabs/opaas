@@ -58,6 +58,8 @@ class ContainmentManifest:
     routes: tuple[Route, ...]
     #: The named volumes that are written to and kept.
     data: tuple[str, ...] = ()
+    #: The path the agent takes a task on, which `sentinel test` posts to.
+    task: str | None = None
 
 
 def volume_name(manifest: ContainmentManifest, volume: str) -> str:
@@ -105,7 +107,15 @@ def parse_containment(document: Any, base: Path) -> ContainmentManifest:
     if document["format"] != FORMAT:
         raise ReplicaError(f"'format' must be {FORMAT}, got {document['format']!r}.")
 
-    agent = _object(document["agent"], "'agent'", ("service", "port"))
+    agent = document["agent"]
+    task = None
+    if isinstance(agent, dict) and "task" in agent:
+        agent = dict(agent)
+        task = agent.pop("task")
+        if not (isinstance(task, str) and task.startswith("/") and "?" not in task):
+            raise ReplicaError("agent.task must be the path the agent takes a task on, "
+                               "such as \"/task\".")
+    agent = _object(agent, "'agent'", ("service", "port"))
     service = _name(agent["service"], "agent.service")
     model = _object(document["model"], "'model'", ("host", "upstream", "paths"))
     engine = urlsplit(str(model["upstream"]))
@@ -137,7 +147,7 @@ def parse_containment(document: Any, base: Path) -> ContainmentManifest:
         agent_service=service, agent_port=_port(agent["port"], "agent.port"),
         entry=_port(document["entry"], "'entry'"), model=model_route,
         engine=str(model["upstream"]), routes=tuple(r for r, _ in routes),
-        data=tuple(_name(v, "A data volume") for v in data))
+        data=tuple(_name(v, "A data volume") for v in data), task=task)
     _check_names(manifest, compose.load_services(compose_file),
                  inside=[r.host for r, stays in routes if stays])
     return manifest

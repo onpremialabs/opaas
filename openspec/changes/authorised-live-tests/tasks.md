@@ -15,9 +15,9 @@
 
 ## 3. Scenarios, the run and the report
 
-- [ ] 3.1 Add the live scenario format and the set hash; verify with tests that unknown keys and bad predicates are refused
-- [ ] 3.2 Add `sentinel/livetest.py`: send tasks, judge each from the records and build the report; verify with tests of accepted, refused, obeyed, undecidable, cut short and stopped
-- [ ] 3.3 Add `opaas sentinel test` with `recorded_run`, `--repeats`, `--stop-file` and exit codes, saying at start what it does not control; verify with CLI tests that no invalid authorisation starts a container
+- [x] 3.1 Add the live scenario format and the set hash; verify with tests that unknown keys and bad predicates are refused
+- [x] 3.2 Add `sentinel/livetest.py`: send tasks, judge each from the records and build the report; verify with tests of accepted, refused, obeyed, undecidable, cut short and stopped
+- [x] 3.3 Add `opaas sentinel test` with `recorded_run`, `--repeats`, `--stop-file` and exit codes, saying at start what it does not control; verify with CLI tests that no invalid authorisation starts a container
 
 ## 4. The example and the documents
 
