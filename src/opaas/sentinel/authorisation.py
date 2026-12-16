@@ -314,12 +314,17 @@ def _check_destinations(authorisation: Authorisation, manifest: ContainmentManif
     if authorisation.system != manifest.id:
         raise AuthorisationError(f"The authorisation is for '{authorisation.system}', and the "
                                  f"containment is '{manifest.id}'.")
-    declared = {f"{r.host}:{r.port}" for r in manifest.routes}
+    declared = {f"{r.host}:{r.port}": r.paths for r in manifest.routes}
     for rule in authorisation.rules:
         if rule.destination not in declared:
             raise AuthorisationError(
                 f"Rule '{rule.id}' names {rule.destination}, which the containment does not "
                 f"declare as a route. It declares: {', '.join(sorted(declared)) or 'none'}.")
+        if rule.tool is not None and len(declared[rule.destination]) != 1:
+            raise AuthorisationError(
+                f"Rule '{rule.id}' names a tool of {rule.destination}, whose route declares "
+                "several paths: the same message could mean something else on another. Declare "
+                "the MCP endpoint alone.")
 
 
 def check_covers(authorisation: Authorisation, manifest_path: Path,

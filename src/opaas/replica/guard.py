@@ -58,7 +58,7 @@ class Guard:
 
     def __init__(self, manifest: ContainmentManifest, runtime: Runtime, proxy: SentinelProxy,
                  workdir: Path, *, timeout: float = 120, serve: Serve = _Server,
-                 platform: str = sys.platform) -> None:
+                 platform: str = sys.platform, entry: bool = True) -> None:
         self.manifest = manifest
         self.runtime = runtime
         self.proxy = proxy
@@ -69,6 +69,9 @@ class Guard:
         self.info: RuntimeInfo | None = None
         self._serve = serve
         self._platform = platform
+        #: Whether people reach the agent. A test sends its tasks itself, and then
+        #: nobody else is to ask anything while writes are refused.
+        self._entry = entry
         self._servers: list[_Closable] = []
         self._closed_bridge = False
         self._up = False
@@ -140,6 +143,8 @@ class Guard:
         self._listen(compose.address("engine", 1, containment.BASE_SUBNET),
                      containment.DECIDER_PORT, None)
         self._wait()
+        if not self._entry:
+            return
         entry = self.manifest.entry
         self._listen("127.0.0.1", entry,
                      frozenset({f"127.0.0.1:{entry}", f"localhost:{entry}"}))

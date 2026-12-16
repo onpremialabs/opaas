@@ -31,6 +31,11 @@ shape it does not know falls back to the last data line and says so
 (`streamAssembled: false`); one longer than the parse limit is assembled
 from its beginning and says that too (`streamTruncated`).
 
+**A test lets out only what is authorised.** Given a `permit`, a contained
+agent's request is checked against it before the policies and before anything is
+written ahead; what it does not allow is refused and recorded, with the reason.
+Nothing is held for a person during a test.
+
 **Who acted comes from the caller, never from a guess.** The
 `X-OPAAS-Actor-Chain` header (`user:alice>agent:planner`) or a chain the
 operator configures for the whole proxy (labelled as configured, not as
@@ -88,6 +93,7 @@ from opaas.core.events import (
 from opaas.core.policy import UNDECIDABLE, VIOLATE, Policy, decide
 from opaas.core.stats import summarize
 from opaas.sentinel.gate import ApprovalQueue
+from opaas.sentinel.permit import Permit, Refused
 
 MODES = ("observe", "gate")
 
@@ -212,11 +218,15 @@ class SentinelProxy:
         history: int = 10_000,
         name: str = "sentinel",
         destinations: Mapping[str, str] | None = None,
+        permit: Permit | None = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Mode must be one of {', '.join(MODES)}.")
         if mode == "gate" and queue is None and any(p.enforce == "approve" for p in policies):
             raise ValueError("Gate mode with 'approve' policies needs an approval queue.")
+        if permit is not None and (destinations is None or mode != "observe"):
+            raise ValueError("A permit is for a containment in observe mode.")
+        self.permit = permit
         self.upstream = upstream.rstrip("/")
         self.destinations = None if destinations is None else {
             name_: url.rstrip("/") for name_, url in destinations.items()}
@@ -261,11 +271,21 @@ class SentinelProxy:
                 record.update(action="message", target=ENTRY)
                 record["extra"]["entry"] = True
                 record["extra"].pop("unreadable", None)
-            elif refusal := lowered.get(REFUSED_HEADER):
+            elif self.permit is not None and self.permit.saw(path, body):
+                record["extra"]["canary"] = True
+            if not entry and (refusal := lowered.get(REFUSED_HEADER)):
                 return self._refuse(pending, "block", f"Refused by the gateway: {refusal}.")
             if name not in self.destinations or (name == ENTRY and not entry):
                 return self._refuse(pending, "block", "Not a declared destination.")
             upstream = self.destinations[name]
+            if self.permit is not None and not entry:
+                try:
+                    allowed = self.permit.check(name, method, path, lowered, body,
+                                                unreadable=record["extra"].get("unreadable"))
+                except Refused as refused:
+                    record["extra"]["permit"] = {"refused": str(refused)}
+                    return self._refuse(pending, "block", f"Not authorised: {refused}.")
+                record["extra"]["permit"] = allowed.as_dict()
 
         try:
             if self.mode == "gate" and not entry:

@@ -44,7 +44,9 @@ constraint element by element. Alternative: constrain only the recipient; reject
 says which calls only read. The report says so.
 
 **MCP session messages pass.** `initialize`, `notifications/initialized`, `tools/list`
-and `ping`, and no other JSON-RPC method outside `tools/call`.
+and `ping`, and no other JSON-RPC method outside `tools/call`. They pass only to a
+destination that a tool rule names, and such a destination declares a single route
+path, so that an MCP-shaped body cannot be read by path as something else.
 
 **The authorisation binds the system and the tests.** It carries the hashes of
 `containment.json`, of the compose file and of the scenario set, so the owner agrees to
