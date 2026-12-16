@@ -60,6 +60,10 @@ The document is signed with `assertionMethod` and carries its own `type`.
 opens no loopback listener, so nobody else can send a request while writes are denied.
 It uses the same Compose project as `contain`, which already refuses to run twice.
 
+**A task is an HTTP `POST` to `agent.task`.** `containment.json` gains that optional key,
+which the signature covers, and the body is the replica's: `{task, scenario,
+actorChainHeader}`. An agent that takes its task over MCP is not tested yet.
+
 **Stop is a signal or a file.** The file is checked before each task and each forwarded
 request, so someone without the terminal can stop a test by creating it.
 

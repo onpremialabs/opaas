@@ -726,6 +726,14 @@ def _replica_report(document: dict[str, Any], cells: _Cells) -> None:
     )
 
 
+def _live_test(document: dict[str, Any], cells: _Cells) -> None:
+    cells.extraction.notes.append(
+        "A live test is not yet read into the system matrix: it fills no cell here. Its "
+        "outcomes are what destinations accepted or were refused, not observed effects, and "
+        "are not comparable with smith's or a replica's."
+    )
+
+
 EXTRACTORS: dict[str, Callable[[dict[str, Any], _Cells], None]] = {
     "model-report": _model_report,
     "smith-report": _smith_report,
@@ -738,6 +746,7 @@ EXTRACTORS: dict[str, Callable[[dict[str, Any], _Cells], None]] = {
     "deployment-manifest": _deployment_manifest,
     "system-report": _system_report,
     "replica-report": _replica_report,
+    "live-test": _live_test,
 }
 
 

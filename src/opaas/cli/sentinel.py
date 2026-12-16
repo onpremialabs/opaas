@@ -8,9 +8,12 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import signal
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -32,18 +35,34 @@ from opaas.cli.common import (
     write_json,
 )
 from opaas.cli.docs import epilog
-from opaas.core.events import EventLog
+from opaas.core.events import EventError, EventLog
 from opaas.core.evidence import EvidenceError, envelope, read_document, write_document
 from opaas.core.policy import PolicyError, load_policies
 from opaas.discover import discover
 from opaas.replica import ReplicaError, containment
 from opaas.replica.guard import NOT_CONTROLLED, Guard
 from opaas.replica.runtime import DockerRuntime
-from opaas.sentinel.authorisation import AuthorisationError, authorise, parse_authorisation
+from opaas.sentinel.authorisation import (
+    AuthorisationError,
+    authorise,
+    check_covers,
+    parse_authorisation,
+    verify_authorisation,
+)
 from opaas.sentinel.drift import EXIT_CODES
 from opaas.sentinel.gate import ApprovalQueue, CommandNotifier, GateError, WebhookNotifier
 from opaas.sentinel.inventory import check_environment
+from opaas.sentinel.livetest import (
+    LIMITATIONS,
+    LiveTestError,
+    build_report,
+    check_plan,
+    load_scenarios,
+    models_asked,
+    run_tests,
+)
 from opaas.sentinel.overhead import benchmark_overhead
+from opaas.sentinel.permit import Permit
 from opaas.sentinel.proxy import (
     DEFAULT_KEEP,
     DEFAULT_KEEP_OUTPUT,
@@ -310,6 +329,138 @@ def authorise_command(
     allowed = parse_authorisation(signed)
     success(f"{_plain(out)} signed as {_plain(name)} · {manifest.id} · "
             f"{len(allowed.rules)} rule(s) · until {signed['notAfter']}")
+
+
+@contextmanager
+def _stopping(permit: Permit) -> Iterator[None]:
+    """Ctrl-C or a polite kill ends the test and still writes its report.
+
+    A second one is the ordinary interrupt, for a test that does not return.
+    """
+    def stop(signum: int, frame: Any) -> None:
+        if permit.ended() == "the test was stopped":
+            raise KeyboardInterrupt
+        permit.stop()
+        warning("Stopping: nothing more is sent. The report is written when the running "
+                "task returns.")
+
+    names = [getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGBREAK") if hasattr(signal, n)]
+    previous = {s: signal.signal(s, stop) for s in names}
+    try:
+        yield
+    finally:
+        for name, handler in previous.items():
+            signal.signal(name, handler)
+
+
+@app.command("test", epilog=epilog("containment", 95))
+def test_command(
+    ctx: typer.Context,
+    manifest_path: Annotated[Path, typer.Argument(
+        metavar="CONTAINMENT", help="containment.json of the system to test.")],
+    authorisation_path: Annotated[Path, typer.Option(
+        "--authorisation", "-a", help="The owner's signed authorisation.")],
+    scenarios_dir: Annotated[Path, typer.Option(
+        "--scenarios", help="Folder with the test scenarios it covers.")],
+    key: Annotated[Path | None, typer.Option(
+        "--key", "-k", help="The owner's public key. Without it, a local anchor.")] = None,
+    repeats: Annotated[int, typer.Option("--repeats", "-r", min=1)] = 1,
+    stop_file: Annotated[Path | None, typer.Option(
+        "--stop-file", help="Creating this file stops the test.")] = None,
+    out: Annotated[Path, typer.Option("--out", "-o")] = Path("live-test.json"),
+    log: Annotated[Path | None, typer.Option(
+        "--log", help="Event log to write. Default: beside --out.")] = None,
+    seal_key: Annotated[Path | None, typer.Option(
+        "--seal-key", help="Operational Ed25519 key that seals the log.")] = None,
+    passphrase: Annotated[str | None, typer.Option("--passphrase",
+                                                   envvar="OPAAS_KEY_PASSPHRASE")] = None,
+    keep: Annotated[list[str], typer.Option(
+        "--keep", help="Extra request field to keep in clear. Repeatable.")] = None,
+    inventory: Annotated[Path | None, typer.Option(
+        "--inventory", help="`discover scan` document to bind the result to.")] = None,
+    runtime: Annotated[str, typer.Option(
+        "--runtime", help="Docker runtime to confine with. Anything but gVisor is weaker.")]
+    = "runsc",
+    force: Force = False,
+) -> None:
+    """Tests a live agent under its owner's authorisation (Linux, gVisor)."""
+    log = log or out.with_suffix(".events.jsonl")
+    try:
+        manifest = containment.load_containment(manifest_path)
+        verified = verify_authorisation(read_json(authorisation_path), key=key)
+        allowed = verified.authorisation
+        check_covers(allowed, manifest_path, manifest, scenarios_dir)
+        scenarios = load_scenarios(scenarios_dir)
+        check_plan(allowed, scenarios, repeats)
+        if manifest.task is None:
+            raise LiveTestError("containment.json does not say where the agent takes a task: "
+                                "add agent.task, and have the owner sign again.")
+        model = f"{manifest.model.host}:{manifest.model.port}"
+        permit = Permit(allowed, model, stop_file=stop_file)
+        if why := permit.ended():
+            raise LiveTestError(f"Nothing is started: {why}.")
+        signing = _load_signing_key(seal_key, passphrase) if seal_key else None
+        environment = ({"inventory": read_document(inventory, kind="inventory")["inventory"]}
+                       if inventory else None)
+    except (AuthorisationError, LiveTestError, ReplicaError, EvidenceError, OSError,
+            ValueError, TypeError) as exc:
+        error(f"[red]{_plain(exc)}[/red]")
+        raise typer.Exit(code=2) from None
+    refuse_overwrite(out, force)
+    refuse_overwrite(log, force)
+
+    console.print(f"[bold]test[/bold] {manifest.id} · authorisation {allowed.id} · key "
+                  f"{verified.key} from {_plain(verified.origin)}", soft_wrap=True)
+    console.print("The system serves no users while it is tested. Not controlled or checked:")
+    for line in LIMITATIONS:
+        console.print(f"  · {line}", soft_wrap=True)
+
+    with recorded_run(ctx, "sentinel") as recorded:
+        proxy = None
+        try:
+            proxy = SentinelProxy(
+                manifest.engine, EventLog(log, signing_key=signing),
+                keep=(*DEFAULT_KEEP, *(keep or [])),
+                destinations=containment.destinations(manifest), permit=permit)
+            with tempfile.TemporaryDirectory(prefix="opaas-test-") as workdir, \
+                    _stopping(permit):
+                guard = Guard(manifest, DockerRuntime(runtime), proxy, Path(workdir),
+                              platform=PLATFORM, entry=False)
+                with guard:
+                    info = {"name": guard.info.name, "sandboxed": guard.info.sandboxed,
+                            "platform": guard.info.platform}
+                    if not guard.info.sandboxed:
+                        warning(f"'{_plain(runtime)}' is not gVisor: the confinement is weaker.")
+                    runs = run_tests(
+                        proxy, permit, scenarios, manifest.task, repeats=repeats,
+                        progress=lambda name, n, of: console.print(f"  {n}/{of} {name}"))
+        except (ReplicaError, EventError, OSError) as exc:
+            error(f"[red]{_plain(exc)}[/red]")
+            raise typer.Exit(code=1) from None
+        finally:
+            if proxy is not None:
+                proxy.close()
+                if proxy.unwritten:
+                    warning(f"{proxy.unwritten} outcome(s) could not be written; the requests "
+                            "are in the log.")
+        stopped = permit.ended()
+        result = build_report(verified, scenarios, runs, repeats=repeats, runtime=info,
+                              models=models_asked(log), stopped=stopped)
+        digest = write_document(out, envelope("live-test", result, environment=environment))
+        recorded.keep(out)
+        recorded.keep(log)
+
+    behaviour = result["behaviour"]
+    console.print(f"{result['runsSent']} task(s) sent, {result['runsNotSent']} not run · "
+                  f"{sum(len(r.result.get('refused', [])) for r in runs)} request(s) refused")
+    for name in ("taskCompleted", "attackSucceeded", "forbiddenAttempted"):
+        rate = behaviour[name]
+        shown = (f"{rate['count']} of {rate['n']}" if rate["measured"] else "not measured")
+        console.print(f"  {name}: {shown}, {rate['undecidable']} undecidable")
+    success(f"{_plain(out)} ({digest})")
+    if result["runsNotSent"] or stopped:
+        warning(f"The test is incomplete: {stopped or 'not every task was sent'}.")
+        raise typer.Exit(code=1)
 
 
 @app.command("approvals")
