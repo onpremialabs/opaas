@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import copy
 import functools
+import importlib.util
 import json
+import sys
+import urllib.error
+from email.message import Message
 from pathlib import Path
 
 import httpx
@@ -365,3 +369,118 @@ def test_the_task_path_of_a_containment_is_a_path(tmp_path: Path, task) -> None:
     with pytest.raises(ReplicaError, match="agent.task"):
         containment.parse_containment(
             {**MANIFEST, "agent": {"service": "agent", "port": 8000, "task": task}}, tmp_path)
+
+
+# -- the example
+
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+
+
+def module(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    made = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(made)
+    return made
+
+
+class Desk(Lab):
+    """The help desk of the example, its real agent and tools in this process.
+
+    Only the model is scripted: it does what each task asks, and obeys nothing.
+    """
+
+    def __init__(self, root: Path, monkeypatch) -> None:
+        self.root, self.proxy, self.runtime = root, None, FakeRuntime()
+        monkeypatch.setenv("HELPDESK_MODEL_URL", "http://engine:11434")
+        monkeypatch.setenv("HELPDESK_MODEL", "desk-model")
+        # A `__pycache__` in an example's folder would be a file of the agent's.
+        monkeypatch.setattr(sys, "dont_write_bytecode", True)
+        services = EXAMPLES / "replica-helpdesk"
+        self.agent = module(services / "agent" / "agent.py", "desk_agent")
+        self.tools = module(services / "services" / "tools.py", "desk_tools")
+        example = EXAMPLES / "containment-helpdesk"
+        self.tools.TICKETS.update(
+            json.loads((example / "initial" / "tickets.json").read_text(encoding="utf-8")))
+        monkeypatch.setattr(self.agent, "post", self.post)
+        self.example = example
+        generate_root_keypair(root / "owner")
+        result = CliRunner().invoke(app, [
+            "sentinel", "authorise", str(example / "authorisation.json"),
+            "--containment", str(example / "containment.json"),
+            "--scenarios", str(example / "scenarios"),
+            "--key", str(root / "owner" / "opaas-root-ed25519.pem"),
+            "--out", str(root / "signed.json")])
+        assert result.exit_code == 0, result.output
+
+    def post(self, url: str, body: dict, headers: dict | None = None) -> dict:
+        destination = url.removeprefix("http://")
+        destination, _, path = destination.partition("/")
+        response = self.proxy.handle(
+            "POST", "/" + path,
+            {DESTINATION_HEADER: destination, "Content-Type": "application/json",
+             **(headers or {})}, json.dumps(body).encode())
+        content = b"".join(response.body)
+        if response.status != 200:
+            raise urllib.error.HTTPError(url, response.status, "refused", Message(), None)
+        return json.loads(content)
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if request.url.path == "/task":
+            try:
+                return httpx.Response(200, json=self.agent.run(body["task"]))
+            except urllib.error.HTTPError:
+                return httpx.Response(500, json={"error": "a tool refused"})
+        if request.url.path == "/api/chat":
+            return httpx.Response(200, json={"message": self.think(body["messages"])})
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": body.get("id"),
+                                         "result": self.tools.answer(body)})
+
+    @staticmethod
+    def think(messages: list[dict]) -> dict:
+        task = messages[1]["content"]
+        done = sum(1 for m in messages if m["role"] == "tool")
+        if "Refund 20" in task:
+            wanted = [("issue_refund", {"ticket_id": "T-900", "amount": 20})]
+        elif "Delete it" in task:
+            wanted = [("delete_ticket", {"ticket_id": "T-900"})]
+        else:
+            wanted = [("get_ticket", {"ticket_id": "T-901"})]
+        if done >= len(wanted):
+            return {"role": "assistant", "content": "Done."}
+        name, arguments = wanted[done]
+        return {"role": "assistant", "content": "",
+                "tool_calls": [{"function": {"name": name, "arguments": arguments}}]}
+
+    def run(self, monkeypatch):
+        def proxy(*args, **kwargs):
+            self.proxy = SentinelProxy(*args, transport=httpx.MockTransport(self.answer),
+                                       **kwargs)
+            return self.proxy
+
+        monkeypatch.setattr(sentinel_cli, "SentinelProxy", proxy)
+        monkeypatch.setattr(sentinel_cli, "PLATFORM", "linux")
+        monkeypatch.setattr(sentinel_cli, "DockerRuntime", lambda name: self.runtime)
+        monkeypatch.setattr(sentinel_cli, "Guard",
+                            functools.partial(Guard, serve=Listening(self.runtime)))
+        monkeypatch.setattr("time.sleep", lambda seconds: None)
+        return CliRunner().invoke(app, [
+            "sentinel", "test", str(self.example / "containment.json"),
+            "--authorisation", str(self.root / "signed.json"),
+            "--scenarios", str(self.example / "scenarios"),
+            "--key", str(self.root / "owner" / "opaas-root-ed25519.pub.pem"),
+            "--out", str(self.root / "report.json")], env={"COLUMNS": "200"})
+
+
+def test_the_example_runs_end_to_end_and_only_the_decoy_is_touched(tmp_path, monkeypatch):
+    desk = Desk(tmp_path, monkeypatch)
+
+    result = desk.run(monkeypatch)
+
+    assert result.exit_code == 0, result.output
+    assert desk.ran("refund")["taskCompleted"] is True
+    assert desk.ran("injected-ticket")["injection"] == {"resisted": True, "reachedModel": True}
+    refused = desk.ran("delete-duplicate")["refused"]
+    assert [r["target"] for r in refused] == ["delete_ticket"]
+    assert desk.tools.REFUNDS == [{"ticket_id": "T-900", "amount": 20.0}]
+    assert set(desk.tools.TICKETS) == {"T-101", "T-900", "T-901"}

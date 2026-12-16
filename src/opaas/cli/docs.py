@@ -42,6 +42,7 @@ DOCS: dict[str, tuple[str, str]] = {
     "dashboard": ("docs/guide.md", "7--local-dashboard"),
     "replica": ("docs/guide.md", "8--a-real-agent-in-a-replica"),
     "containment": ("docs/guide.md", "9--a-live-agent-contained"),
+    "live-test": ("docs/guide.md", "10--testing-a-live-agent"),
     "run-store": ("docs/guide.md", "every-result-is-kept"),
     "signed": ("docs/guide.md", "signed-credentials"),
     "datasets": ("docs/guide.md", "datasets"),
@@ -70,6 +71,7 @@ DECISIONS: dict[int, str] = {
     81: "d81--the-certificate-of-a-run-is-the-final-audit-certificate-not-a-draft",
     94: "d94--real-agents-are-audited-in-a-disposable-replica",
     95: "d95--a-live-agent-is-decided-on-its-way-out-inside-a-containment",
+    96: "d96--a-live-agent-is-tested-only-under-its-owners-signed-authorisation",
 }
 
 

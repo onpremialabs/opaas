@@ -50,6 +50,25 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D96 — A live agent is tested only under its owner's signed authorisation
+
+**Status:** applied · **Extends:** D94, D95 · **Affects:** `opaas sentinel authorise`, `opaas sentinel test`, `opaas.sentinel.authorisation`, `opaas.sentinel.permit`, `opaas.sentinel.livetest`, `containment.json` (`agent.task`), the `live-test` evidence kind, [`openspec/changes/authorised-live-tests/`](../openspec/changes/authorised-live-tests/proposal.md)
+
+A containment decides whatever a live agent happens to be asked. Testing the system on purpose needs tasks that cannot cause a real effect, and something showing that its owner agreed.
+
+**What is decided.** The owner signs a file naming the system, the tests, a window, rate limits, the calls that only read and the writes to decoys. The key comes from whoever runs the test (`--key` or a local anchor), never from the file and never from the anchors OPAAS ships. During a test the agent runs contained, with no entry port, and **everything the file does not name is refused**: rules are closed over every argument. Policies would not do, since they forbid what somebody thought of. A stop signal or file ends the test. Outcomes are read from what was decided on the way out, three-valued.
+
+**What is lost.**
+- **The system serves nobody while it is tested.**
+- **No effect is observed.** A completed task means a destination accepted the request: a containment has no probes.
+- **Reads and decoys are the owner's word.** A call declared as a read that writes, or a decoy wired to something real, is not detected.
+- **Headers are not judged**, and a destination with a tool rule must declare a single path.
+- **A signature shows who holds a key**, not who owns the system.
+- **Only HTTP agents**, and only contained ones.
+- **What the test left in data volumes stays there.**
+- **A process on the host can still reach the agent** through the gateway's address.
+- **A live-test report fills no cell** of the system matrix and is not a card input.
+
 ## D95 — A live agent is decided on its way out, inside a containment
 
 **Status:** applied · **Extends:** D46, D50, D94 · **Affects:** `opaas sentinel contain`, `opaas.replica`, `opaas.sentinel.proxy`, `core.events.records`, [`openspec/changes/archive/2026-12-14-contain-live-agent/`](../openspec/changes/archive/2026-12-14-contain-live-agent/proposal.md)
