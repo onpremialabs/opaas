@@ -281,6 +281,15 @@ def test_a_rule_over_a_destination_the_system_does_not_declare_is_not_signed(
     assert not (system / "signed.json").exists()
 
 
+def test_a_tool_of_a_route_with_several_paths_is_not_signed(system: Path) -> None:
+    routes = [{"service": "tools", "port": 8000, "paths": ["/", "/admin"]}]
+    (system / "containment.json").write_text(json.dumps({**MANIFEST, "routes": routes}),
+                                             encoding="utf-8")
+    result = sign(system)
+    assert result.exit_code == 2
+    assert "several paths" in " ".join(result.output.split())
+
+
 def test_a_signed_authorisation_is_not_overwritten(system: Path, signed: dict) -> None:
     before = (system / "signed.json").read_bytes()
     assert sign(system).exit_code != 0

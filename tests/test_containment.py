@@ -537,6 +537,17 @@ def steps(runtime: FakeRuntime) -> list[str]:
     return [asked[0] for asked in runtime.asked]
 
 
+def test_without_the_entry_only_the_decider_listens(project):
+    """A test sends its tasks itself: nobody else is to reach the agent meanwhile."""
+    runtime = FakeRuntime()
+
+    with guard(project, runtime, entry=False):
+        assert steps(runtime) == ["volume", "volume", "open", "close", "up", "listen"]
+        assert str(containment.DECIDER_PORT) in str(runtime.asked[-1])
+
+    assert steps(runtime)[6:] == ["unlisten", "down", "open"]
+
+
 def test_the_rules_are_there_before_any_container_and_outlast_them_all(project):
     runtime = FakeRuntime()
 

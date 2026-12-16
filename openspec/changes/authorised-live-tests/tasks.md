@@ -8,10 +8,10 @@
 
 ## 2. The decision point
 
-- [ ] 2.1 Give `SentinelProxy` the `permit` check before write-ahead, with the refusal and the allowing rule recorded; verify with tests over an injected transport that nothing unlisted reaches it, MCP session messages apart
-- [ ] 2.2 Keep the window, the rate limits and the stop file in the check; verify with tests using an injected clock that each refuses what follows
-- [ ] 2.3 Mark canaries seen in prompts and in requests without writing values; verify that the log holds no argument value
-- [ ] 2.4 Let `Guard` run without the entry listener; verify with the fake runtime and server factory that only the decider listens
+- [x] 2.1 Give `SentinelProxy` the `permit` check before write-ahead, with the refusal and the allowing rule recorded; verify with tests over an injected transport that nothing unlisted reaches it, MCP session messages apart
+- [x] 2.2 Keep the window, the rate limits and the stop file in the check; verify with tests using an injected clock that each refuses what follows
+- [x] 2.3 Mark canaries seen in prompts and in requests without writing values; verify that the log holds no argument value
+- [x] 2.4 Let `Guard` run without the entry listener; verify with the fake runtime and server factory that only the decider listens
 
 ## 3. Scenarios, the run and the report
 
