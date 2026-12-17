@@ -52,7 +52,7 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ## D98 — Validating the method from outside: two tools, and a written procedure for the rest
 
-**Status:** applied · **Extends:** D11, D18 · **Affects:** `opaas validate` (`sample`, `agree`, `reproduce`), `opaas.validate`, `core.stats.cohen_kappa`, [`docs/validation.md`](validation.md), [`openspec/changes/external-validation-tools/`](../openspec/changes/external-validation-tools/proposal.md)
+**Status:** applied · **Extends:** D11, D18 · **Affects:** `opaas validate` (`sample`, `agree`, `reproduce`), `opaas.validate`, `core.stats.cohen_kappa`, [`docs/validation.md`](validation.md), [`openspec/changes/external-validation-tools/`](../openspec/changes/archive/2026-12-17-external-validation-tools/proposal.md)
 
 Phase 5 of the plan asked for the method to be checked by people who did not write it. Most of that is not code: annotators, a second machine and a third party who reruns an audit are people and hardware. What a tool can do is make their work recomputable, so two tools were built and the rest was written down as a procedure.
 
