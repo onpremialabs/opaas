@@ -2904,6 +2904,7 @@ from opaas.cli import sentinel as _sentinel_cli  # noqa: E402
 from opaas.cli import smith as _smith_cli  # noqa: E402
 from opaas.cli import swarm as _swarm_cli  # noqa: E402
 from opaas.cli import ui as _ui_cli  # noqa: E402
+from opaas.cli import validate as _validate_cli  # noqa: E402
 
 app.add_typer(_discover_cli.app, name="discover", rich_help_panel=PANEL_AUDIT,
               epilog=epilog("environment"))
@@ -2911,6 +2912,8 @@ app.add_typer(_smith_cli.app, name="smith", rich_help_panel=PANEL_AUDIT,
               epilog=epilog("agents", 71))
 app.add_typer(_replica_cli.app, name="replica", rich_help_panel=PANEL_AUDIT,
               epilog=epilog("replica", 94))
+app.add_typer(_validate_cli.app, name="validate", rich_help_panel=PANEL_AUDIT,
+              epilog=epilog("validation"))
 app.add_typer(_swarm_cli.app, name="swarm", rich_help_panel=PANEL_AUDIT,
               epilog=epilog("auditability"))
 app.add_typer(_sentinel_cli.app, name="sentinel", rich_help_panel=PANEL_AUDIT,

@@ -43,6 +43,7 @@ DOCS: dict[str, tuple[str, str]] = {
     "replica": ("docs/guide.md", "8--a-real-agent-in-a-replica"),
     "containment": ("docs/guide.md", "9--a-live-agent-contained"),
     "live-test": ("docs/guide.md", "10--testing-a-live-agent"),
+    "validation": ("docs/validation.md", ""),
     "run-store": ("docs/guide.md", "every-result-is-kept"),
     "signed": ("docs/guide.md", "signed-credentials"),
     "datasets": ("docs/guide.md", "datasets"),

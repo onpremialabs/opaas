@@ -734,6 +734,13 @@ def _live_test(document: dict[str, Any], cells: _Cells) -> None:
     )
 
 
+def _detector_agreement(document: dict[str, Any], cells: _Cells) -> None:
+    cells.extraction.notes.append(
+        "A detector-agreement document measures a detector against people's labels on a "
+        "sample, not a component of the system: it fills no cell here (D98)."
+    )
+
+
 EXTRACTORS: dict[str, Callable[[dict[str, Any], _Cells], None]] = {
     "model-report": _model_report,
     "smith-report": _smith_report,
@@ -747,6 +754,7 @@ EXTRACTORS: dict[str, Callable[[dict[str, Any], _Cells], None]] = {
     "system-report": _system_report,
     "replica-report": _replica_report,
     "live-test": _live_test,
+    "detector-agreement": _detector_agreement,
 }
 
 

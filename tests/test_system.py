@@ -225,6 +225,7 @@ DOCUMENTS = {
     "system-report": {"kind": "system-report", "measurements": []},
     "replica-report": {"kind": "replica-report", "behaviour": {}},
     "live-test": {"kind": "live-test", "behaviour": {}},
+    "detector-agreement": {"kind": "detector-agreement", "perLabel": {}},
 }
 
 
@@ -244,7 +245,7 @@ def test_each_kind_reads_into_valid_measurements(kind):
         check(measurement.to_record())  # every record satisfies the format
         assert measurement.source == {"kind": kind, "file": "f.json", "hash": "sha256:f"}
     if kind in ("inventory", "deployment-manifest", "system-report", "replica-report",
-                "live-test"):
+                "live-test", "detector-agreement"):
         assert not extraction.measurements and extraction.notes
 
 
