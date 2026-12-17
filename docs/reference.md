@@ -64,7 +64,7 @@ The ones you will reach for. Full list with `opaas run --help`.
 | `opaas compliance` | Writes the block E declaration template |
 | `opaas datasets` / `fetch` / `import` | Dataset and classifier cache: status, download, convert |
 | `opaas backends` / `suites` / `version` | Adapters, blocks, tool and methodology version |
-| `opaas discover scan` / `gaps` / `sign-skill` | Inventory of engines, agents and agent stack (`--project DIR`: one environment's folder instead of the whole host); auditability gap scan; sign a skill for G05 |
+| `opaas discover scan` / `gaps` / `sign-skill` | Inventory of engines, agents and agent stack (`--project DIR`: one environment's folder instead of the whole host); auditability gap scan (`--weights-path`, `--project` for the supply-chain rules G10–G12; it always lists what it does not measure); sign a skill for G05 |
 | `opaas smith scenarios` / `packs` / `run` | Validate scenarios; list the domain packs; run them against an agent |
 | `opaas replica run` | Run a real agent and its test services in a disposable, confined replica, and judge it by the state left (Linux, gVisor) |
 | `opaas sentinel observe` | Recording (and opt-in gating) reverse proxy |

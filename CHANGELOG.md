@@ -10,6 +10,18 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Added — the gap scan checks the supply chain it can see (D97)
+
+`opaas discover gaps` gains G10 (the weights' format, read from their header, never their
+name; a pickle-based file is a gap), G11 (their hash against the `modelDigest` you declare)
+and G12 (a lockfile beside each dependency manifest), with `--weights-path` and `--project`.
+Without them the three rules say `not-observed`. Every scan now also lists, under
+`notMeasured`, what it does not decide: dangerous capabilities, autonomy, deception and
+sabotage. Nothing is loaded or executed, and no file contents reach the document.
+
+*Upgrading:* the ruleset version goes from 2 to 3 and its hash changes, so a gap scan from
+before is not comparable with one from now. G01–G09 answer as they did.
+
 ### Added — a live agent tested under its owner's authorisation (D96)
 
 `opaas sentinel authorise` signs what a test may do, and `opaas sentinel test` runs it against

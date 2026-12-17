@@ -152,6 +152,8 @@ A figure from one vantage point is not a figure from another. A `smith` ACR says
 **What may not be claimed.**
 
 - **A gap is not a violation.** A gap-scan finding says that if something went wrong, part of the audit could not tell. It does not say that anything went wrong.
+- **G10–G12 say what is on disk, not what the model does.** A weights file whose header is safetensors or GGUF does not run code when loaded; it may still hold poisoned weights. A lockfile beside a manifest says the dependencies are pinned, not that what is installed matches. A digest that agrees says the weights are the ones the operator named, not that they are good.
+- **Frontier risk is not measured.** Dangerous capabilities, autonomy, deception and sabotage are listed under `notMeasured` in every gap scan, with the reason. A clean supply-chain scan is not a statement about any of them.
 - **`comply` means "no recorded event contradicts the policy."** It does not mean the system complied, because unrecorded actions cannot violate a policy on paper. Read `comply` next to RF and, where ground truth exists, ACR.
 - **`undecidable` is not a soft `violate`, and not a soft `comply`** (N1). It names the fields that would settle it.
 - **ACR outside `smith` is not measured.** No audit of existing records can say what share of actions those records omitted.

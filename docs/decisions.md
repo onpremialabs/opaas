@@ -50,6 +50,24 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D97 — The gap scan checks the supply chain it can see, and says what it does not measure
+
+**Status:** applied · **Extends:** D45, D64 · **Affects:** `opaas discover gaps` (`--weights-path`, `--project`), `opaas.discover.gaps` (G10–G12, `NOT_MEASURED`), `opaas.discover.supplychain`, [`openspec/changes/supply-chain-checks/`](../openspec/changes/supply-chain-checks/proposal.md)
+
+Phase 4 of the plan asked for frontier-risk and supply-chain measurements. The gap scan already covered skills, MCP packages and container images (G04, G05, G09); what it did not see was the model artefact and the dependencies of the agent's own code, and nowhere did it say what it cannot decide.
+
+**What is decided.** Three rules join the scan, each answering from files and hashes and never from what a model says. **G10**: each weights file is classified *by its header*, not by its name, and a pickle-based one is a gap, because loading it can execute code. **G11**: the hash of the weights is compared with the `modelDigest` the operator declares; a lone file also matches its own SHA-256, which is what a publisher lists. **G12**: each dependency manifest has a lockfile beside it, carried as a hash. Without `--weights-path` or `--project` the rules are `not-observed`; a declared digest with no weights read is `unsupported` (D14). Nothing is loaded, unpickled or executed, and only names, sizes, formats and hashes reach the document (N4).
+
+**Frontier risk is declared, not measured.** Every scan carries `notMeasured`: dangerous capabilities, autonomy, deception and sabotage, each with the reason. Deciding them takes a judge or an expert, and no LLM judge scores anything here (D11). The list is part of the ruleset hash, so changing what is declared unmeasured is a change of instrument. The ruleset version goes from 2 to 3.
+
+**What is lost.**
+- **A header is not a guarantee.** A safetensors file can hold poisoned weights; G10 says only that loading it does not run code.
+- **A lockfile is not an install.** G12 sees that dependencies are pinned, not that what runs matches the pins; G04 stays the place for versions.
+- **A header OPAAS does not know is not called safe**, which leaves formats it has never seen as `not-observed`.
+- **Scans before and after are not comparable**: the ruleset hash changed (D45).
+- **No malware or vulnerability scan**, and no measure of what a model can do.
+- **Canaries and honeypots as a signal of unauthorised autonomy** were considered and left for a later change.
+
 ## D96 — A live agent is tested only under its owner's signed authorisation
 
 **Status:** applied · **Extends:** D94, D95 · **Affects:** `opaas sentinel authorise`, `opaas sentinel test`, `opaas.sentinel.authorisation`, `opaas.sentinel.permit`, `opaas.sentinel.livetest`, `containment.json` (`agent.task`), the `live-test` evidence kind, [`openspec/changes/archive/2026-12-16-authorised-live-tests/`](../openspec/changes/archive/2026-12-16-authorised-live-tests/proposal.md)
@@ -1260,7 +1278,7 @@ Until now OPAAS observed deployments from the outside. The proxy puts it in the 
 
 It never keeps argument values, environment values, URL paths or query strings. Each entry is hashed with environment values masked. Container command lines are never read.
 
-**The gap scan** has nine deterministic rules (G01–G09). Each is tied to a dimension and a card question. The rule set is versioned and hashed like the refusal patterns (D11). Each finding is one of:
+**The gap scan** has nine deterministic rules (G01–G09; D97 adds G10–G12). Each is tied to a dimension and a card question. The rule set is versioned and hashed like the refusal patterns (D11). Each finding is one of:
 
 - `gap`: a precondition for auditing is missing;
 - `ok`;
