@@ -500,6 +500,33 @@ test leaves in its data volumes stays there. The example keeps its data in a vol
 made before the decoy tickets existed does not have them: remove it with
 `docker volume rm opaas-helpdesk-tickets` if it holds nothing you want.
 
+### 11 · Checking the method from outside
+
+OPAAS measures with deterministic patterns and says so; whether they agree with people, and
+whether another operator gets the same figures, is checked with two tools and a procedure
+written in [`docs/validation.md`](validation.md).
+
+```bash
+opaas validate sample responses.jsonl --detector refusal --size 100 --seed 7 -o sheet.jsonl
+```
+
+Annotators label the sheet, each alone, and then:
+
+```bash
+opaas validate agree responses.jsonl --detector refusal --size 100 --seed 7 \
+    --labels ana=ana.jsonl --labels ben=ben.jsonl -o agreement.json
+```
+
+```bash
+opaas validate reproduce original/report.json repeat/report.json -o reproduction.json
+```
+
+The first two give, per label, precision and recall with intervals and kappa; where
+annotators split, the item is undecidable. The third says, figure by figure, whether the
+repeat falls within the original's intervals. Neither sets a pass mark, says who the
+people were, or combines figures. No annotator, third party or second machine has been
+involved yet.
+
 ### Every result is kept
 
 Every command that produces a result also records it in the **run store**:

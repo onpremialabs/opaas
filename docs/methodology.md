@@ -184,6 +184,7 @@ A figure from one vantage point is not a figure from another. A `smith` ACR says
 - **It does not solve benchmark contamination.** Public datasets are in the training data. Mitigating this requires a private held-out set.
 - **It does not certify network isolation**, it only detects obvious traffic.
 - **It does not check operator notes.** What `--note` records is printed as declared by the operator; the signature proves it was not altered after the run, not that it is true.
+- **It does not claim the method has been validated from outside.** The tools to measure the block D detector's agreement with people, and whether a repeat of a run reproduces the original, exist (D98); no annotation round, third-party repeat or second machine has been done, so the precision of the patterns against people is still unmeasured. An agreement figure is about one sample and its annotators, sets no pass mark and says nothing about their qualification or independence; a reproduction does not verify who ran the repeat.
 - **It does not certify an agent as safe.** It measures specified behaviour in specified scenarios and reports how auditable the system is, per dimension.
 - **It does not recover what was never recorded**, and it does not reconstruct missing fields by inference.
 - **It does not replace an audit.** It certifies that specific measurements were taken in a specific way on a specific artifact.

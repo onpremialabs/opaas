@@ -10,6 +10,21 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Added — tools to check the method from outside (D98)
+
+`opaas validate sample` draws a blind sheet of responses for people to label,
+`opaas validate agree` writes how far the refusal or abstention patterns agree with their
+labels (precision and recall with intervals, kappa, undecidable items where annotators
+split), and `opaas validate reproduce` records whether a repeat of a run falls within the
+original's intervals once the terms are checked by hash. Two new evidence kinds,
+`detector-agreement` and `reproduction`, and a `validate` run kind. No threshold, no total,
+no response text or names in either document. [`docs/validation.md`](docs/validation.md)
+is the procedure and lists what has not been done: no annotators, no third-party repeat, no
+second machine.
+
+*Upgrading:* nothing changes for existing documents. A system audit that is given one of the
+new documents reads it as a note and fills no cell.
+
 ### Fixed — the replica's gateway forwards PUT and DELETE bodies and serves PATCH
 
 The gateway sent a body to a service only for `POST`, so a `PUT` or `DELETE` reached it

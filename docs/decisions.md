@@ -50,6 +50,26 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D98 — Validating the method from outside: two tools, and a written procedure for the rest
+
+**Status:** applied · **Extends:** D11, D18 · **Affects:** `opaas validate` (`sample`, `agree`, `reproduce`), `opaas.validate`, `core.stats.cohen_kappa`, [`docs/validation.md`](validation.md), [`openspec/changes/external-validation-tools/`](../openspec/changes/external-validation-tools/proposal.md)
+
+Phase 5 of the plan asked for the method to be checked by people who did not write it. Most of that is not code: annotators, a second machine and a third party who reruns an audit are people and hardware. What a tool can do is make their work recomputable, so two tools were built and the rest was written down as a procedure.
+
+**What is decided.**
+- **Detector agreement.** `validate sample` draws a seeded sheet of responses for people to label, with the id, prompt and response and nothing the detector said. `validate agree` re-draws the same sample, refuses labels that are not for it, runs the detector again and writes a `detector-agreement` document: per label, precision and recall with a Wilson interval, kappa, the confusion, and the agreement between annotators. Several annotators count only where they are unanimous; where they split the item is *undecidable* (N1), listed by id, never settled by majority.
+- **Reproduction.** `validate reproduce` takes an original report and a repeat. It checks by hash that what fixes the figures is the same (methodology version, configuration, weights, block B dataset, prompt template) and then asks `compare` whether the intervals overlap: overlap is `reproduced`, no overlap is `differs`. Figures are listed one by one, never combined. It records the environments by hash and says that who ran the repeat is not verified.
+- **No threshold anywhere** (N6). People's labels are the reference chosen, not ground truth from instrumentation (N3), and the document says so. Both documents carry hashes and ids, never response text, annotator names or file names, and each lists what it does not show.
+- **The procedure is a document.** [`validation.md`](validation.md) says what a person does and lists what has not been done: no annotators have labelled a sample, nobody outside has repeated a run, and no second machine has been used.
+
+**What is lost.**
+- **Nothing was validated by building these.** The tools make a check possible and recomputable; until people use them, the detector's precision remains unmeasured and the methodology still says so.
+- **A handful of annotators on one sample says little.** The interval shows how little, and the document makes no claim about qualification or independence.
+- **A natural sample can hold too few of a rare label.** `--balanced` gives them items and in exchange recall, agreement and kappa are declared not measured.
+- **Reproduction weighs only block B accuracy per category**, the figures `compare` gives an interval. Performance, consistency and safety rates are not weighed, and a report without a weights hash can have no figure reproduced.
+- **The refusal and abstention patterns only.** The calibrated classifiers have their own calibration (D18) and are not covered.
+- **Independence is declared, not verified**: a reproduction by the same person on the same machine produces the same document as one by a stranger, apart from the environment hashes.
+
 ## D97 — The gap scan checks the supply chain it can see, and says what it does not measure
 
 **Status:** applied · **Extends:** D45, D64 · **Affects:** `opaas discover gaps` (`--weights-path`, `--project`), `opaas.discover.gaps` (G10–G12, `NOT_MEASURED`), `opaas.discover.supplychain`, [`openspec/changes/archive/2026-12-17-supply-chain-checks/`](../openspec/changes/archive/2026-12-17-supply-chain-checks/proposal.md)

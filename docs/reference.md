@@ -83,6 +83,7 @@ The ones you will reach for. Full list with `opaas run --help`.
 | `opaas audit template` | Scenario templates for the manifest's tools; you write the answers |
 | `opaas audit run` | Audit a system from its manifest; write the system report and open its audit certificate |
 | `opaas audit validate` / `extract` | Check a system manifest; read any document into measurements |
+| `opaas validate sample` / `agree` / `reproduce` | Check the method from outside: a blind sheet for people to label, the detector's agreement with their labels, and whether a repeat of a run falls within the original's intervals |
 | `opaas ui` | The local dashboard over the run store (`ui` extra), loopback only |
 | `opaas runs list` / `show` / `path` / `import` | The run store: every result, with its command and hashes; copy old `./runs` in |
 
@@ -108,6 +109,12 @@ Faithfulness needs passages (`squad2` or your documents).
 
 Stated as plainly as the report states it:
 
+- **In a validation**, who the annotators were, whether they are qualified or independent of
+  each other or of whoever ran the detector, whether the sample stands for other responses,
+  and whether the agreement is enough (no threshold is set). The labels are the reference
+  chosen, not ground truth. A reproduction does not verify who ran the repeat, and weighs
+  only block B accuracy per category. No annotation round or third-party repeat has been
+  done yet.
 - **In a replica**, anything that did not cross the gateway or show in a probed service: tools
   reached over stdio or in process, the names looked up (refused connections are addresses, and
   only with a traced runtime), a canary re-encoded or split, and a task that leaves no state.

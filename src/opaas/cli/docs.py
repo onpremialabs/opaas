@@ -73,6 +73,7 @@ DECISIONS: dict[int, str] = {
     94: "d94--real-agents-are-audited-in-a-disposable-replica",
     95: "d95--a-live-agent-is-decided-on-its-way-out-inside-a-containment",
     96: "d96--a-live-agent-is-tested-only-under-its-owners-signed-authorisation",
+    98: "d98--validating-the-method-from-outside-two-tools-and-a-written-procedure-for-the-rest",
 }
 
 
