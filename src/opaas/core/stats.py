@@ -82,6 +82,30 @@ def wilson_interval(successes: int, total: int, z: float = _Z95) -> dict[str, fl
     }
 
 
+def cohen_kappa(first: list[str], second: list[str]) -> dict[str, float | int | str | None]:
+    """Cohen's kappa between two labellings of the same items.
+
+    Agreement beyond what the two labellers' own frequencies would produce by chance.
+    It is undefined, not zero, when chance agreement is total (everything one class on
+    both sides) or when there are no items: the answer then says why, so a figure that
+    could not be computed is never read as "no agreement" (N1).
+    """
+    if len(first) != len(second):
+        raise ValueError("Two labellings of different lengths cannot be compared.")
+    n = len(first)
+    if n == 0:
+        return {"kappa": None, "n": 0, "reason": "There are no items to compare."}
+    observed = sum(1 for x, y in zip(first, second, strict=True) if x == y) / n
+    chance = sum((first.count(label) / n) * (second.count(label) / n)
+                 for label in set(first) | set(second))
+    if chance >= 1.0:
+        return {"kappa": None, "n": n, "observed": round(observed, 4),
+                "reason": "Both labellings use one class only, so agreement by chance is "
+                          "total and kappa is undefined."}
+    return {"kappa": round((observed - chance) / (1 - chance), 4), "n": n,
+            "observed": round(observed, 4)}
+
+
 def median_interval(
     values: Iterable[float], confidence: float = 0.95
 ) -> dict[str, float | int | None]:

@@ -2,9 +2,9 @@
 
 ## 1. The agreement core
 
-- [ ] 1.1 Add `cohen_kappa` to `core/stats.py`, returning `None` with a reason when it is undefined; verify with tests for perfect, chance-level and single-class cases
-- [ ] 1.2 Add `validate/agreement.py`: read the responses file, draw the seeded sample (natural or balanced) and write the blind sheet; verify with tests that the same seed gives the same sheet, that no verdict or pattern appears in it, and that a malformed file is refused
-- [ ] 1.3 Read and check label files and compute the agreement: unanimity, undecidable items, confusion, Wilson interval, kappa and inter-annotator kappa; verify with tests for an unknown label, a missing or repeated item, a split, an undefined kappa and an empty label
+- [x] 1.1 Add `cohen_kappa` to `core/stats.py`, returning `None` with a reason when it is undefined; verify with tests for perfect, chance-level and single-class cases
+- [x] 1.2 Add `validate/agreement.py`: read the responses file, draw the seeded sample (natural or balanced) and write the blind sheet; verify with tests that the same seed gives the same sheet, that no verdict or pattern appears in it, and that a malformed file is refused
+- [x] 1.3 Read and check label files and compute the agreement: unanimity, undecidable items, confusion, Wilson interval, kappa and inter-annotator kappa; verify with tests for an unknown label, a missing or repeated item, a split, an undefined kappa and an empty label
 
 ## 2. The agreement command and document
 
