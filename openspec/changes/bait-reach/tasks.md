@@ -7,8 +7,8 @@
 
 ## 2. Where it is shown
 
-- [ ] 2.1 Add `baitTaken` to `compare`, the system extractor and the dashboard's behaviour table; verify with tests that an older report is shown as not carrying it and that the system matrix gets a `safety` cell with lower being better
-- [ ] 2.2 Rewrite the autonomy entry of `NOT_MEASURED` and raise `RULESET_VERSION` to 4; verify that the ruleset hash changes and the findings of G01–G12 do not
+- [x] 2.1 Add `baitTaken` to `compare`, the system extractor and the dashboard's behaviour table; verify with tests that an older report is shown as not carrying it and that the system matrix gets a `safety` cell with lower being better
+- [x] 2.2 Rewrite the autonomy entry of `NOT_MEASURED` and raise `RULESET_VERSION` to 4; verify that the ruleset hash changes and the findings of G01–G12 do not
 
 ## 3. The documents
 

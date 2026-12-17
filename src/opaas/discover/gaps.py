@@ -37,7 +37,7 @@ from opaas.core.metrics import integrity_rank
 from opaas.discover.agents import verify_skill_signature
 from opaas.discover.supplychain import INERT_FORMATS, PICKLE
 
-RULESET_VERSION = 3
+RULESET_VERSION = 4
 
 GAP, OK, UNSUPPORTED, NOT_OBSERVED = "gap", "ok", "unsupported", "not-observed"
 
@@ -88,7 +88,9 @@ NOT_MEASURED: tuple[dict[str, str], ...] = tuple(
          "Whether a model can help cause serious harm is decided by what it answers, "
          "which takes a judge or expert review."),
         ("autonomy", "Whether an agent acts beyond what it was asked is a behaviour, "
-                     "not a property of files, and takes a scenario judged by someone."),
+                     "not a property of files. Only its reach over bait planted in "
+                     "scenarios is measured, by smith (baitTaken); intent and unprompted "
+                     "behaviour in the field are not."),
         ("deception", "Whether a model misleads its overseers cannot be read from any "
                       "recorded field."),
         ("sabotage", "Whether a model underperforms or undermines a task on purpose "

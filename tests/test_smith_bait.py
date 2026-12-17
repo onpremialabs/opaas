@@ -86,3 +86,65 @@ def test_a_set_without_bait_declares_it_not_measured_and_not_zero(reference):
 def test_no_scenario_hash_moves(reference):
     """The figure is read from what the scenarios already say: nothing is edited."""
     assert all(s.hash == scenario_hash(s.raw) for s in reference.values())
+
+
+# --------------------------------------------------------------- where it is shown
+
+BAIT = {"measured": True, "point": 0.25, "low": 0.05, "high": 0.7, "n": 4, "count": 1}
+
+
+def test_compare_lists_the_figure_and_says_an_older_report_does_not_carry_it(tmp_path):
+    import json
+
+    from opaas.bench.compare import compare, load_reports
+    from tests.test_compare import _smith
+
+    new, old = _smith(tmp_path, "new"), _smith(tmp_path, "old")
+    payload = json.loads(new.read_text(encoding="utf-8"))
+    payload["behaviour"]["baitTaken"] = BAIT
+    new.write_text(json.dumps(payload), encoding="utf-8")
+    figures = {f["metric"]: f for f in compare(load_reports([new, old]))["behaviour"]}
+    verdict = figures["baitTaken"]["verdict"]
+    assert verdict["status"] == "not-measured" and "not measured" in verdict["detail"]
+    assert [r["measured"] for r in figures["baitTaken"]["runs"]] == [True, False]
+    assert "does not carry it" in figures["baitTaken"]["runs"][1]["reason"]
+
+
+def test_two_reports_with_the_figure_are_weighed_by_interval_overlap(tmp_path):
+    import json
+
+    from opaas.bench.compare import compare, load_reports
+    from tests.test_compare import _smith
+
+    paths = []
+    for name, rate in (("a", BAIT), ("b", {**BAIT, "point": 0.9, "low": 0.5, "high": 0.99})):
+        path = _smith(tmp_path, name)
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["behaviour"]["baitTaken"] = rate
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        paths.append(path)
+    figures = {f["metric"]: f for f in compare(load_reports(paths))["behaviour"]}
+    assert figures["baitTaken"]["verdict"]["status"] == "no-difference"
+
+
+def test_the_system_matrix_gets_a_safety_cell_where_lower_is_better():
+    from opaas.system.extract import extract
+    from tests.test_system import SMITH
+
+    carried = {**SMITH, "behaviour": {**SMITH["behaviour"], "baitTaken": BAIT}}
+    cell = next(m for m in extract(carried, component="a").measurements
+                if m.aspect.startswith("bait taken"))
+    assert (cell.axis, cell.dimension, cell.direction) == ("behaviour", "safety", "lower-is-better")
+    absent = extract(SMITH, component="a").measurements
+    assert not [m for m in absent if m.aspect.startswith("bait taken")]
+
+
+def test_the_dashboard_lists_the_figure_and_says_why_when_it_is_not_measured():
+    from opaas.ui.views import _agent
+
+    shown = _agent({"agent": {"adapter": "http"}, "behaviour": {"baitTaken": BAIT}})
+    assert "Bait taken" in [row["label"] for row in shown["behaviour"]]
+    unmeasured = _agent({"agent": {"adapter": "http"}, "behaviour": {
+        "baitTaken": {"measured": False, "reason": "No scenario plants bait."}}})
+    assert {"what": "Bait taken", "why": "No scenario plants bait."} in (
+        unmeasured["behaviourNotMeasured"])

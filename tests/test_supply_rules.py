@@ -126,9 +126,15 @@ def test_changing_what_is_declared_unmeasured_changes_the_ruleset_hash(monkeypat
     assert ruleset_hash() != before
 
 
-def test_the_ruleset_is_version_three_and_names_the_new_rules():
+def test_the_autonomy_entry_says_what_is_measured_and_what_is_not():
+    entry = next(m for m in _scan()["notMeasured"] if m["area"] == "autonomy")
+    assert "baitTaken" in entry["reason"] and "not" in entry["reason"]
+    assert "judged by someone" not in entry["reason"]
+
+
+def test_the_ruleset_is_version_four_and_names_the_supply_rules():
     result = _scan()
-    assert RULESET_VERSION == 3 == result["ruleset"]["version"]
+    assert RULESET_VERSION == 4 == result["ruleset"]["version"]
     assert {"G10", "G11", "G12"} <= {r["id"] for r in result["ruleset"]["rules"]}
     assert result["ruleset"]["hash"] == ruleset_hash()
 
