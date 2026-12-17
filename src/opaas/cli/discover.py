@@ -22,6 +22,7 @@ from opaas.core.evidence import EvidenceError, envelope, read_document, write_do
 from opaas.discover import discover
 from opaas.discover.agents import sign_skill
 from opaas.discover.gaps import scan_gaps
+from opaas.discover.supplychain import observe_dependencies, observe_weights
 
 app = typer.Typer(help="What runs here, and what can and cannot be audited about it.",
                   no_args_is_help=True)
@@ -147,7 +148,7 @@ def gaps_command(
         "--key", "-k", help="Public key that sealed the logs, to verify their seals.")] = None,
     declaration: Annotated[Path | None, typer.Option(
         "--declaration", help="Operator declaration (JSON): toolLogging, approvals, "
-        "appendOnlyLogs. Reported as declared, never as observed.")] = None,
+        "appendOnlyLogs, modelDigest. Reported as declared, never as observed.")] = None,
     logging_endpoint: Annotated[list[str], typer.Option(
         "--logging-endpoint", help="Scheme://host:port of a logging layer, such as the "
         "sentinel proxy. Repeatable.")] = None,
@@ -155,6 +156,13 @@ def gaps_command(
         "--skill-key", help="Public key trusted to sign skills (G05). Repeatable. Without "
         "one, signed skills are not observed: the key never comes from the signature.")]
     = None,
+    weights_path: Annotated[Path | None, typer.Option(
+        "--weights-path", help="The model's weights (a file or a folder), to classify their "
+        "format by header and compare their hash with the declared `modelDigest` (G10, G11). "
+        "Nothing is loaded.")] = None,
+    project: Annotated[Path | None, typer.Option(
+        "--project", help="Folder of the agent's code, to see whether its dependencies are "
+        "pinned by a lockfile (G12). Only names and hashes are read.")] = None,
     out: Out = Path("gaps.json"),
     force: Force = False,
 ) -> None:
@@ -175,7 +183,9 @@ def gaps_command(
     with recorded_run(ctx, "discover") as recorded:
         result = scan_gaps(document["inventory"], logs=log or [], public_key=public_key,
                            declaration=declared, logging_endpoints=logging_endpoint or [],
-                           skill_keys=skill_keys)
+                           skill_keys=skill_keys,
+                           weights=observe_weights(weights_path) if weights_path else None,
+                           dependencies=observe_dependencies(project) if project else None)
         digest = write_document(out, envelope("gap-scan", result,
                                               environment={"inventory": document["inventory"]}))
         recorded.keep(out)
@@ -188,6 +198,8 @@ def gaps_command(
         )
     console.print(f"\n{result['counts']}  ·  {out} ({digest})")
     console.print(f"[dim]{result['note']}[/dim]")
+    console.print("[dim]Not measured: "
+                  + ", ".join(m["area"] for m in result["notMeasured"]) + ".[/dim]")
 
 
 @app.command("sign-skill")

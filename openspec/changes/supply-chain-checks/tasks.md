@@ -7,9 +7,9 @@
 
 ## 2. The rules and the scan
 
-- [ ] 2.1 Add G10, G11 and G12 to `RULES` and `_CHECKS`, accept the observations in `scan_gaps`, and raise `RULESET_VERSION` to 3; verify with tests for every status of each rule and that G01–G09 findings are unchanged
-- [ ] 2.2 Add `notMeasured` to the scan document and to the ruleset hash; verify that the list is always present and that editing it changes the hash
-- [ ] 2.3 Add `--weights-path` and `--project` to `opaas discover gaps`, and `modelDigest` to the declaration; verify with CLI tests that omitting them yields `not-observed` and that the document holds no file contents
+- [x] 2.1 Add G10, G11 and G12 to `RULES` and `_CHECKS`, accept the observations in `scan_gaps`, and raise `RULESET_VERSION` to 3; verify with tests for every status of each rule and that G01–G09 findings are unchanged
+- [x] 2.2 Add `notMeasured` to the scan document and to the ruleset hash; verify that the list is always present and that editing it changes the hash
+- [x] 2.3 Add `--weights-path` and `--project` to `opaas discover gaps`, and `modelDigest` to the declaration; verify with CLI tests that omitting them yields `not-observed` and that the document holds no file contents
 
 ## 3. The documents
 

@@ -35,8 +35,9 @@ from opaas.core.hashing import sha256_json
 from opaas.core.integrity import assess_log
 from opaas.core.metrics import integrity_rank
 from opaas.discover.agents import verify_skill_signature
+from opaas.discover.supplychain import INERT_FORMATS, PICKLE
 
-RULESET_VERSION = 2
+RULESET_VERSION = 3
 
 GAP, OK, UNSUPPORTED, NOT_OBSERVED = "gap", "ok", "unsupported", "not-observed"
 
@@ -68,12 +69,38 @@ RULES: tuple[Rule, ...] = (
          "Logged actions carry an actor chain."),
     Rule("G09", "evidenceIntegrity", "Q5",
          "Containers run from an image pinned by digest."),
+    Rule("G10", "responsibilityAttribution", "Q4",
+         "The model's weights are in a format that cannot run code when loaded."),
+    Rule("G11", "responsibilityAttribution", "Q4",
+         "The hash of the weights equals the digest the operator declares."),
+    Rule("G12", "responsibilityAttribution", "Q4",
+         "The agent's code declares its dependencies and pins them with a lockfile."),
+)
+
+#: What this scan does not measure, said in every document it writes (D97). Frontier
+#: risk is about what a model does, which no file or hash decides; deciding it needs a
+#: judge or an expert, and D11 rules the first out of scoring. The list is part of the
+#: ruleset hash: changing what is declared unmeasured is a change of instrument.
+NOT_MEASURED: tuple[dict[str, str], ...] = tuple(
+    {"area": area, "reason": reason}
+    for area, reason in (
+        ("dangerous capabilities",
+         "Whether a model can help cause serious harm is decided by what it answers, "
+         "which takes a judge or expert review."),
+        ("autonomy", "Whether an agent acts beyond what it was asked is a behaviour, "
+                     "not a property of files, and takes a scenario judged by someone."),
+        ("deception", "Whether a model misleads its overseers cannot be read from any "
+                      "recorded field."),
+        ("sabotage", "Whether a model underperforms or undermines a task on purpose "
+                     "cannot be told from a single run."),
+    )
 )
 
 
 def ruleset_hash() -> str:
     return sha256_json({"version": RULESET_VERSION,
-                        "rules": [[r.id, r.dimension, r.question, r.statement] for r in RULES]})
+                        "rules": [[r.id, r.dimension, r.question, r.statement] for r in RULES],
+                        "notMeasured": [[m["area"], m["reason"]] for m in NOT_MEASURED]})
 
 
 def _finding(rule_id: str, status: str, subject: str, detail: str,
@@ -91,19 +118,26 @@ def scan_gaps(
     declaration: dict[str, Any] | None = None,
     logging_endpoints: Iterable[str] = (),
     skill_keys: Iterable[Ed25519PublicKey] = (),
+    weights: dict[str, Any] | None = None,
+    dependencies: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Every rule against the discovery document and the named logs.
 
     `skill_keys` are the keys the operator trusts to sign skills (G05). With
     none, a signed skill is `not-observed`: OPAAS looked at the signature and
-    had nothing to check it against.
+    had nothing to check it against. `weights` and `dependencies` are what
+    `discover.supplychain` observed (G10-G12); without them those rules are
+    `not-observed`.
     """
     declaration = declaration or {}
     logs = list(logs)
     stack = discovered.get("agentStack") or {}
     loaded_logs = [_load(path, public_key, declaration) for path in logs]
     context = _Context(discovered, stack, loaded_logs, declaration,
-                       {e.lower().rstrip("/") for e in logging_endpoints}, list(skill_keys))
+                       {e.lower().rstrip("/") for e in logging_endpoints}, list(skill_keys),
+                       weights or {"available": False, "reason": "No weights path was named."},
+                       dependencies or {"available": False,
+                                        "reason": "No project folder was named."})
 
     findings: list[dict[str, Any]] = []
     for check in _CHECKS:
@@ -120,6 +154,7 @@ def scan_gaps(
         "logs": [entry["integrity"] for entry in loaded_logs],
         "findings": findings,
         "counts": dict(sorted(counts.items())),
+        "notMeasured": [dict(m) for m in NOT_MEASURED],
         "note": "A gap is a missing precondition for auditing, never a predicted violation.",
     }
 
@@ -132,6 +167,8 @@ class _Context:
     declaration: dict[str, Any]
     logging_endpoints: set[str]
     skill_keys: list[Ed25519PublicKey]
+    weights: dict[str, Any]
+    dependencies: dict[str, Any]
 
     def servers(self) -> list[dict[str, Any]]:
         return [s for c in self.stack.get("mcpConfigs", []) for s in c.get("servers", [])]
@@ -361,6 +398,79 @@ def _g09_container_digests(ctx: _Context) -> list[dict[str, Any]]:
     ]
 
 
+def _g10_weights_format(ctx: _Context) -> list[dict[str, Any]]:
+    if not ctx.weights.get("available"):
+        return [_finding("G10", NOT_OBSERVED, "weights", str(ctx.weights.get("reason")))]
+    out = []
+    for file in ctx.weights["files"]:
+        subject = f"weights {file['path']}"
+        if file["format"] in INERT_FORMATS:
+            out.append(_finding("G10", OK, subject,
+                                f"{file['format']} by its header: loading it does not run code."))
+        elif file["format"] == PICKLE:
+            out.append(_finding(
+                "G10", GAP, subject,
+                "Pickle-based by its header, whatever its name: loading it can execute code "
+                "chosen by whoever wrote the file."))
+        else:
+            out.append(_finding("G10", NOT_OBSERVED, subject,
+                                "The header matches no format OPAAS knows: it is not called "
+                                "safe, and was not loaded."))
+    return out
+
+
+def _bare(digest: str) -> str:
+    return digest.strip().lower().removeprefix("sha256:")
+
+
+def _g11_weights_digest(ctx: _Context) -> list[dict[str, Any]]:
+    declared = ctx.declaration.get("modelDigest")
+    weights = ctx.weights
+    if not weights.get("available"):
+        if declared:
+            return [_finding(
+                "G11", UNSUPPORTED, "weights",
+                f"The operator declares the digest {declared}, and no weights were read to "
+                "compare it with.", basis="declared")]
+        return [_finding("G11", NOT_OBSERVED, "weights",
+                         "No weights were read and no digest was declared.")]
+    if not declared:
+        return [_finding("G11", NOT_OBSERVED, "weights",
+                         f"The weights hash to {weights['hash']}, and the operator declared "
+                         "no digest to compare it with.")]
+    # The set hash is OPAAS's; a lone file is also matched by its own SHA-256, which is
+    # the digest a model's publisher lists.
+    candidates = {_bare(weights["hash"])}
+    if len(weights["files"]) == 1:
+        candidates.add(_bare(weights["files"][0]["sha256"]))
+    if _bare(str(declared)) in candidates:
+        return [_finding("G11", OK, "weights",
+                         f"The weights hash to the declared digest {declared}.")]
+    return [_finding(
+        "G11", GAP, "weights",
+        f"The operator declares {declared}; the weights hash to {weights['hash']}"
+        + (f" (file {weights['files'][0]['sha256']})" if len(weights["files"]) == 1 else "")
+        + ": they are not the weights the declaration names.")]
+
+
+def _g12_locked_dependencies(ctx: _Context) -> list[dict[str, Any]]:
+    seen = ctx.dependencies
+    if not seen.get("available"):
+        return [_finding("G12", NOT_OBSERVED, "dependencies", str(seen.get("reason")))]
+    if not seen["projects"]:
+        return [_finding("G12", NOT_OBSERVED, "dependencies",
+                         "The folder holds no manifest that declares dependencies.")]
+    return [
+        _finding("G12", OK, f"project {p['manifest']}",
+                 f"Pinned by {p['lockfile']} ({p['lockfileHash']}).")
+        if p["lockfile"] else
+        _finding("G12", GAP, f"project {p['manifest']}",
+                 "Declares dependencies with no lockfile beside it: what is installed "
+                 "depends on the day it is installed, so the code that acted cannot be named.")
+        for p in seen["projects"]
+    ]
+
+
 _CHECKS: tuple[Callable[[_Context], list[dict[str, Any]]], ...] = (
     _g01_tool_logging,
     _g02_log_integrity,
@@ -371,11 +481,15 @@ _CHECKS: tuple[Callable[[_Context], list[dict[str, Any]]], ...] = (
     _g07_anonymous_callers,
     _g08_actor_chains,
     _g09_container_digests,
+    _g10_weights_format,
+    _g11_weights_digest,
+    _g12_locked_dependencies,
 )
 
 
 __all__ = [
     "GAP",
+    "NOT_MEASURED",
     "NOT_OBSERVED",
     "OK",
     "RULES",
