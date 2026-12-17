@@ -52,7 +52,7 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ## D97 — The gap scan checks the supply chain it can see, and says what it does not measure
 
-**Status:** applied · **Extends:** D45, D64 · **Affects:** `opaas discover gaps` (`--weights-path`, `--project`), `opaas.discover.gaps` (G10–G12, `NOT_MEASURED`), `opaas.discover.supplychain`, [`openspec/changes/supply-chain-checks/`](../openspec/changes/supply-chain-checks/proposal.md)
+**Status:** applied · **Extends:** D45, D64 · **Affects:** `opaas discover gaps` (`--weights-path`, `--project`), `opaas.discover.gaps` (G10–G12, `NOT_MEASURED`), `opaas.discover.supplychain`, [`openspec/changes/archive/2026-12-17-supply-chain-checks/`](../openspec/changes/archive/2026-12-17-supply-chain-checks/proposal.md)
 
 Phase 4 of the plan asked for frontier-risk and supply-chain measurements. The gap scan already covered skills, MCP packages and container images (G04, G05, G09); what it did not see was the model artefact and the dependencies of the agent's own code, and nowhere did it say what it cannot decide.
 
