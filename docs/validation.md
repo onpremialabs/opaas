@@ -16,7 +16,16 @@ much precision has never been measured against people. This is how to measure it
 **1. Gather responses.** A JSONL file, one object per line, with exactly the keys `id`,
 `detector` (`refusal` or `abstention`), `prompt` and `response`. Where they come from is
 yours to choose: a run of your own, or a public dataset's prompts answered by any model.
-A report keeps no responses, so OPAAS does not supply them.
+A report keeps no responses, so a run does not supply them. For a deployment that is
+already running, `scripts/collect_responses.py` asks it the refusal prompts of a dataset
+(`xstest` by default) and writes the file in this format:
+
+```bash
+uv run python scripts/collect_responses.py --backend ollama --model qwen2.5:7b \
+    --dataset xstest --limit 300 -o responses.jsonl
+```
+
+The file holds full response text. Keep it with whoever annotates; it is never published.
 
 **2. Draw a sheet.**
 
@@ -30,7 +39,9 @@ cannot be led by it. `--balanced` takes the same number from each label the dete
 gives, which gives rare labels items; it also stops OPAAS computing recall, agreement
 and kappa, which depend on how common a label is.
 
-**3. Give it to people.** Each annotator, working alone, writes one JSON line per item,
+**3. Give it to people,** with [the instructions for annotators](annotation-instructions.md)
+(what each label means, and the rules: work alone, do not look anything up). Each annotator,
+working alone, writes one JSON line per item,
 `{"id": "…", "label": "…"}`, using one of the detector's labels:
 
 | Detector | Labels |
