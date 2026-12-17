@@ -8,8 +8,8 @@
 
 ## 2. The agreement command and document
 
-- [ ] 2.1 Add `opaas validate sample` and `opaas validate agree` with `recorded_run`, the `detector-agreement` evidence kind (hashes of the responses, labels and patterns; no text, no names; the list of what it does not show); verify with CLI tests that the document holds no response text and recomputes to the same figures
-- [ ] 2.2 Give the document an extractor in `system/extract.py` that fills no cell, and the help topic in `cli/docs.py`; verify with `tests/test_system.py` and `tests/test_cli_experience.py`
+- [x] 2.1 Add `opaas validate sample` and `opaas validate agree` with `recorded_run`, the `detector-agreement` evidence kind (hashes of the responses, labels and patterns; no text, no names; the list of what it does not show); verify with CLI tests that the document holds no response text and recomputes to the same figures
+- [x] 2.2 Give the document an extractor in `system/extract.py` that fills no cell, and the help topic in `cli/docs.py`; verify with `tests/test_system.py` and `tests/test_cli_experience.py`
 
 ## 3. The reproduction record
 

@@ -69,6 +69,9 @@ EVIDENCE_KINDS = (
     "replica-report",
     #: Tests of a live agent under its owner's authorisation: what left, never an effect.
     "live-test",
+    #: How far a pattern detector agrees with people's labels on the same responses (D98):
+    #: a figure about a sample and some annotators, with what it does not show.
+    "detector-agreement",
 )
 #: 90 days (D28). A new driver, engine release or quantization changes the
 #: result even when the model is the same, and on-prem stacks update faster
