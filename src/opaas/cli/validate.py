@@ -13,6 +13,7 @@ from opaas.cli.docs import epilog
 from opaas.core.evidence import envelope, write_document
 from opaas.core.hashing import file_digest
 from opaas.validate import agreement as ag
+from opaas.validate import reproduction as rp
 
 app = typer.Typer(help="Check the method from outside: detector agreement with people, "
                   "and reproduction.", no_args_is_help=True)
@@ -141,6 +142,39 @@ def agree_command(
     console.print("[dim]It shows nothing about the annotators' qualification or independence, "
                   "other responses, or the classifiers; the document lists what it does not "
                   "show.[/dim]")
+
+
+@app.command("reproduce", epilog=epilog("validation"))
+def reproduce_command(
+    ctx: typer.Context,
+    original: Annotated[Path, typer.Argument(help="The original run's report.json.")],
+    repeat: Annotated[Path, typer.Argument(
+        help="The repeat's report.json, made under the same terms.")],
+    out: Annotated[Path, typer.Option("--out", "-o")] = Path("reproduction.json"),
+    force: Force = False,
+) -> None:
+    """Whether a repeat of a run landed inside the original's confidence intervals."""
+    refuse_overwrite(out, force)
+    try:
+        result = rp.reproduce(original, repeat)
+    except rp.ReproductionError as exc:
+        raise _stop(exc) from None
+    with recorded_run(ctx, "validate") as recorded:
+        digest = write_document(out, envelope("reproduction", result, environment=None))
+        recorded.keep(out)
+    _print_reproduction(result)
+    console.print(f"\n{out} ({digest})")
+    console.print("[dim]Who ran the repeat is not verified, and the figures are not combined "
+                  "into one result.[/dim]")
+
+
+def _print_reproduction(result: dict[str, object]) -> None:
+    for term in result["terms"]:  # type: ignore[attr-defined]
+        if term["fixesFigures"] and term["status"] != "same":
+            console.print(f"  term {term['term']}: {term['status']}")
+    for figure in result["figures"]:  # type: ignore[attr-defined]
+        console.print(f"  {figure['category']:<20} {figure['outcome']}")
+    console.print(result["environments"]["statement"])  # type: ignore[index]
 
 
 def _print(result: dict[str, object]) -> None:
