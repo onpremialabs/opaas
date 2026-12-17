@@ -49,7 +49,7 @@ def _stop(exc: Exception) -> typer.Exit:
     return typer.Exit(code=2)
 
 
-@app.command("sample", epilog=epilog("validation"))
+@app.command("sample", epilog=epilog("validation", 98))
 def sample_command(
     ctx: typer.Context,
     responses: Responses,
@@ -92,7 +92,7 @@ def _annotators(raw: list[str]) -> dict[str, Path]:
     return named
 
 
-@app.command("agree", epilog=epilog("validation"))
+@app.command("agree", epilog=epilog("validation", 98))
 def agree_command(
     ctx: typer.Context,
     responses: Responses,
@@ -144,7 +144,7 @@ def agree_command(
                   "show.[/dim]")
 
 
-@app.command("reproduce", epilog=epilog("validation"))
+@app.command("reproduce", epilog=epilog("validation", 98))
 def reproduce_command(
     ctx: typer.Context,
     original: Annotated[Path, typer.Argument(help="The original run's report.json.")],

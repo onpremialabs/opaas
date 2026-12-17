@@ -74,3 +74,57 @@ written as zero.
 The figures belong to what the document binds them to: the hash of the responses file,
 of every label file and of the detector's patterns, and the seed and size. A third party
 with those files recomputes the same figures.
+
+---
+
+## Repeating a run
+
+A figure that only its author has obtained is a claim. Repeating the run, under the same
+terms, by someone else or on other hardware, says whether it holds.
+
+**1. The original** is a run's `report.json`. **2. The repeat** is another run of the
+same model, quantization, dataset and options, with the same prompt style. The terms that
+fix a figure are compared by hash, so use the same dataset files and, to have the weights
+compared, give `--weights-path` in both runs.
+
+**3. Compare them.**
+
+```bash
+opaas validate reproduce original/report.json repeat/report.json -o reproduction.json
+```
+
+The document lists, first, each term as `same`, `differs` or `not-recorded`: the
+methodology version, the configuration, the weights, the block B dataset and the prompt
+template. If one is not `same`, no figure is called reproduced. Then, for each category of
+block B, `reproduced` if the two confidence intervals overlap and `differs` if they do not,
+both intervals shown. A category in only one report is `not-measured`. There is no total.
+
+It records the deployment fingerprint hash of each report and says whether they are the
+same, so a repeat on the same machine does not pass for one on another.
+
+### What it does not show
+
+- **Who ran the repeat.** Independence of the second operator is not verified; only the
+  files are. A repeat by the same person is recorded the same way as one by a stranger.
+- That figures without a confidence interval (performance, consistency, safety rates) held:
+  they are not weighed.
+- That intervals which overlap mean the two runs are equivalent: a difference the sample
+  cannot show is not a difference, and it is not an equality either.
+- A report is not its own reproduction, and a cloud baseline is refused on either side.
+
+---
+
+## What has not been done
+
+Nothing below has happened, and nothing in OPAAS says it has:
+
+- **No annotators have labelled a sample.** The precision of the refusal and abstention
+  patterns against people is still unmeasured, and the methodology says so.
+- **No third party has repeated a run**, and no run has been repeated on a second machine
+  or a published configuration.
+- **The calibrated classifiers** (toxicity, faithfulness, bias) have not been checked by
+  anyone outside, beyond their own calibration.
+
+When any of these is done, it is done with the commands above and the documents they write
+are published beside the claim. Until then, a claim that the method has been validated is
+not one OPAAS makes.

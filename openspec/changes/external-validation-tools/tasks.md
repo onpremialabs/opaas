@@ -18,7 +18,7 @@
 
 ## 4. The procedure and the documents
 
-- [ ] 4.1 Write `docs/validation.md` (annotation and repetition procedures, and what has not been done), D98 with what is lost, and update the guide, reference, methodology, CHANGELOG and CLAUDE.md; verify with `tests/test_cli_experience.py`, the full suite, ruff and `uv lock --check`
+- [x] 4.1 Write `docs/validation.md` (annotation and repetition procedures, and what has not been done), D98 with what is lost, and update the guide, reference, methodology, CHANGELOG and CLAUDE.md; verify with `tests/test_cli_experience.py`, the full suite, ruff and `uv lock --check`
 
 ## Workflow follow-up
 
