@@ -13,8 +13,8 @@
 
 ## 3. The reproduction record
 
-- [ ] 3.1 Add `validate/reproduction.py`: the terms check and the mapping of `compare`'s statuses to per-figure outcomes, with no overall verdict; verify with tests for each status, a differing term, a term not recorded, the same file twice and a cloud baseline
-- [ ] 3.2 Add `opaas validate reproduce` with the `reproduction` evidence kind, the environment comparison and the statement that independence is not verified; verify with a CLI test over two fake reports that differ in one figure
+- [x] 3.1 Add `validate/reproduction.py`: the terms check and the mapping of `compare`'s statuses to per-figure outcomes, with no overall verdict; verify with tests for each status, a differing term, a term not recorded, the same file twice and a cloud baseline
+- [x] 3.2 Add `opaas validate reproduce` with the `reproduction` evidence kind, the environment comparison and the statement that independence is not verified; verify with a CLI test over two fake reports that differ in one figure
 
 ## 4. The procedure and the documents
 
