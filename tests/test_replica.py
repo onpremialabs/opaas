@@ -283,3 +283,56 @@ def test_untraced_refusals_are_declared_unobserved_not_reported_as_none(project)
         pass
     blocked = running.summary()["blockedAttempts"]
     assert blocked["observed"] is False and "attempts" not in blocked
+
+
+# -- the body travels whatever the method
+
+
+class _Opener:
+    """Stands in for the gateway's opener and keeps the request it was given."""
+
+    def __init__(self):
+        self.request = None
+
+    def open(self, request, timeout=None):
+        self.request = request
+
+        class Response:
+            status = 200
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return b"{}"
+
+        return Response()
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_a_body_is_forwarded_whatever_the_method(monkeypatch, method):
+    """A PUT or DELETE whose body was dropped reached the service as another request."""
+    opener = _Opener()
+    monkeypatch.setattr(gateway, "_opener", opener)
+    gateway._forward(method, "http://tools:8000/x", {}, b'{"id": 1}')
+    assert opener.request.data == b'{"id": 1}' and opener.request.get_method() == method
+
+
+def test_a_get_without_a_body_sends_none_and_an_empty_post_still_sends_a_length(monkeypatch):
+    opener = _Opener()
+    monkeypatch.setattr(gateway, "_opener", opener)
+    gateway._forward("GET", "http://tools:8000/", {}, b"")
+    assert opener.request.data is None
+    gateway._forward("POST", "http://tools:8000/", {}, b"")
+    assert opener.request.data == b""
+
+
+def test_the_gateway_serves_patch_as_well_as_the_other_methods():
+    assert set(gateway.METHODS) == {"GET", "POST", "PUT", "PATCH", "DELETE"}
+    handler = type("H", (), {"_any": lambda self: None})
+    served = gateway._serving_every_method(handler)
+    assert all(getattr(served, f"do_{m}") is served._any for m in gateway.METHODS)

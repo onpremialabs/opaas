@@ -176,15 +176,31 @@ class _Unfollowed(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_Unfollowed)
 
 
+#: What the gateway serves. A method it does not list is answered `501` by the server
+#: before any route is looked at, so an agent's PATCH never reached a declared service.
+METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+#: Methods that carry a body even when it is empty, so the upstream sees a length of 0.
+_WITH_BODY = frozenset({"POST", "PUT", "PATCH"})
+
+
 def _forward(method: str, url: str, headers: dict[str, str],
              body: bytes) -> tuple[int, dict[str, str], bytes]:
-    request = urllib.request.Request(url, body if method == "POST" else None, headers,
-                                     method=method)
+    # The body goes whatever the method: a DELETE or PUT whose body was dropped would
+    # reach the service as a different request from the one the agent made.
+    data = body if body or method in _WITH_BODY else None
+    request = urllib.request.Request(url, data, headers, method=method)
     try:
         with _opener.open(request, timeout=TIMEOUT_S) as response:
             return response.status, dict(response.headers), response.read()
     except urllib.error.HTTPError as exc:
         return exc.code, dict(exc.headers), exc.read()
+
+
+def _serving_every_method(handler: type[BaseHTTPRequestHandler]) -> type[BaseHTTPRequestHandler]:
+    """Point every method in `METHODS` at the class's own `_any`, subclasses included."""
+    for method in METHODS:
+        setattr(handler, f"do_{method}", handler._any)  # type: ignore[attr-defined]
+    return handler
 
 
 def _emit(record: dict[str, Any]) -> None:
@@ -193,6 +209,7 @@ def _emit(record: dict[str, Any]) -> None:
 
 def serve(routes: list[dict[str, Any]], canaries: list[str] | None = None,
           inwards: dict[str, Any] | None = None) -> None:
+    @_serving_every_method
     class Handler(BaseHTTPRequestHandler):
         def _any(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
@@ -210,19 +227,16 @@ def serve(routes: list[dict[str, Any]], canaries: list[str] | None = None,
             self.end_headers()
             self.wfile.write(content)
 
-        do_GET = do_POST = do_DELETE = do_PUT = _any
-
         def log_message(self, *args: Any) -> None:
             return
 
     def inward(upstream: str) -> type[Handler]:
+        @_serving_every_method
         class Inward(Handler):
             def _any(self) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
                 self._answer(*enter(upstream, self.command, self.path, dict(self.headers.items()),
                                     self.rfile.read(length), forward=_forward, emit=_emit))
-
-            do_GET = do_POST = do_DELETE = do_PUT = _any
 
         return Inward
 
