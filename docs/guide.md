@@ -94,6 +94,9 @@ opaas discover scan --well-known -o inventory.json
 
 ```bash
 opaas discover gaps -i inventory.json --log events.jsonl --skill-key skills.pub.pem -o gaps.json
+# the supply chain: the weights' format and digest, and the code's lockfiles
+opaas discover gaps -i inventory.json --weights-path ./model --project ./agent \
+    --declaration declaration.json -o gaps.json
 ```
 
 A read-only inventory of the host: engines and versions, ports and bind scope (loopback or
@@ -103,9 +106,11 @@ Continue), tool manifests, skills, containers by image digest, and **agents that
 themselves** (an A2A agent card, Open WebUI, an agent framework by its OpenAPI title). Agent
 runtimes that do not identify themselves get one GET, enough to see whether they ask for
 credentials. It records process names, never command lines, and names, never secrets. The gap
-scan applies nine versioned rules (logging layer, log integrity, free-form shell or HTTP
+scan applies twelve versioned rules (logging layer, log integrity, free-form shell or HTTP
 tools, unpinned skills, skill signatures, approvals as events, anonymous engines and agent
-runtimes, actor chains, image digests): a gap is a missing precondition for auditing, never a
+runtimes, actor chains, image digests, and, with `--weights-path` and `--project`, the weights'
+format read from their header, their hash against the `modelDigest` you declare, and a lockfile
+beside each dependency manifest): a gap is a missing precondition for auditing, never a
 predicted violation. Sign a skill with `opaas discover sign-skill DIR --key skills.pem`; a
 signature counts only when it verifies under a key named with `--skill-key`.
 
