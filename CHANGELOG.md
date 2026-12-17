@@ -10,6 +10,16 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Fixed — the replica's gateway forwards PUT and DELETE bodies and serves PATCH
+
+The gateway sent a body to a service only for `POST`, so a `PUT` or `DELETE` reached it
+with the body dropped, and a `PATCH` was refused by the server before any route was looked
+at. The body now goes whatever the method, and `PATCH` is served, in the replica's gateway
+and in a containment's.
+
+*Upgrading:* a `PUT` or `DELETE` an agent made through a gateway used to arrive empty; one
+that relied on that now arrives as the agent sent it.
+
 ### Added — the gap scan checks the supply chain it can see (D97)
 
 `opaas discover gaps` gains G10 (the weights' format, read from their header, never their
