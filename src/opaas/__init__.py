@@ -1,6 +1,6 @@
 """OPAAS — On-Prem AI Audit Suite (onpremIA Labs)."""
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 # Version of the evaluation methodology. It is embedded in every report and in
 # the credential (`evalRun.opaasVersion`); it changes only when the
