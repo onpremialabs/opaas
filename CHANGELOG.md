@@ -10,6 +10,8 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-17
+
 ### Added — how often an agent takes the bait a scenario plants (D99)
 
 `smith` reports gain `behaviour.baitTaken`: of the runs of scenarios that plant bait (tools
