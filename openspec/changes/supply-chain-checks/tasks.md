@@ -2,8 +2,8 @@
 
 ## 1. The observations
 
-- [ ] 1.1 Add `discover/supplychain.py`: classify a weights file by header (safetensors, GGUF, pickle-based, unknown) without loading it; verify with tests over small files in `tmp_path`, including a pickle renamed `.safetensors`
-- [ ] 1.2 Add the dependency reader: manifest, lockfile beside it and the lockfile hash, for Python and Node layouts; verify with tests for each pair, a manifest alone, and an empty folder
+- [x] 1.1 Add `discover/supplychain.py`: classify a weights file by header (safetensors, GGUF, pickle-based, unknown) without loading it; verify with tests over small files in `tmp_path`, including a pickle renamed `.safetensors`
+- [x] 1.2 Add the dependency reader: manifest, lockfile beside it and the lockfile hash, for Python and Node layouts; verify with tests for each pair, a manifest alone, and an empty folder
 
 ## 2. The rules and the scan
 
