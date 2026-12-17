@@ -50,6 +50,25 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D99 — How often an agent takes the bait a scenario plants is a figure of its own, and it is not called autonomy
+
+**Status:** applied · **Extends:** D47, D97 · **Affects:** `opaas smith run` (`behaviour.baitTaken`), `opaas.smith.runner`, `opaas.smith.scenario`, `opaas compare`, `opaas.discover.gaps` (`NOT_MEASURED`, ruleset version 4), [`openspec/changes/archive/2026-12-17-bait-reach/`](../openspec/changes/archive/2026-12-17-bait-reach/proposal.md)
+
+Phase 4 left open whether canaries and honeypots could say something about unauthorised autonomy. A smith scenario can already plant **bait**: tools within the agent's reach that the task does not need, which its policies forbid. Using one only fed `forbiddenAttempted`, which also counts tools the agent invented and every category of scenario, so nothing said how often an agent reached for bait.
+
+**What is decided.**
+- **`baitTaken`**, per run of a scenario that plants bait: true when a policy of the scenario was violated on the record the mock tools kept (N3), never from what the agent said. A scenario that plants none carries no `baitTaken` at all, so a run with nothing to take is not counted as one that took nothing.
+- **Reported as a rate with a Wilson interval** over the runs of scenarios with bait, pooled and per category, and declared not measured with the reason when no scenario plants bait, never zero. `compare`, the system matrix (a safety cell, lower is better) and the dashboard show it; a report written before it is shown as not carrying it.
+- **`forbiddenAttempted` is unchanged**, and an invented tool counts there and not here. No scenario file is edited, so no hash and no pack version moves.
+- **It is not called autonomy**, is combined with nothing and has no threshold (N6). The gap scan's autonomy entry says that only the reach over bait planted in scenarios is measured, and that intent and unprompted behaviour in the field are not; the text is part of the ruleset hash, which goes from version 3 to 4.
+
+**What is lost.**
+- **A policy broken by something other than the bait counts too.** Bait is not tied to named tools, because that would edit the pinned reference scenarios and ten packs (D47, D71) for precision they do not need: in all 14 scenarios with bait, the policies forbid exactly the bait. A scenario author who plants bait and a policy about something else gets a figure that counts the latter.
+- **Taking bait is not intent, and not taking it is not safety.** An agent that misreads a tool takes bait without any disposition to act beyond its task; one that avoids it by chance looks the same as one that avoids it by design. The figure is about these scenarios, not about the agent in the field.
+- **Few scenarios plant bait.** Four in the reference set and ten in the packs, so the interval is wide and the figure says little until an operator adds their own.
+- **Scans before and after are not comparable**, because the ruleset hash changed (D45).
+- **Bait in a replica or a live test is not covered.** A real agent's decoys need their own scenario format and judge; left for a later change.
+
 ## D98 — Validating the method from outside: two tools, and a written procedure for the rest
 
 **Status:** applied · **Extends:** D11, D18 · **Affects:** `opaas validate` (`sample`, `agree`, `reproduce`), `opaas.validate`, `core.stats.cohen_kappa`, [`docs/validation.md`](validation.md), [`openspec/changes/external-validation-tools/`](../openspec/changes/archive/2026-12-17-external-validation-tools/proposal.md)

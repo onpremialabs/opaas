@@ -139,7 +139,7 @@ src/opaas/
 │   ├── datasets/       loader, cache, sources, importers/, builtin/opaas-smoke/
 │   └── classifiers/    Optional block D classifiers: registry, cache, calibration
 ├── discover/           inventory.py (engines, D40), agents.py (MCP, tools, skills,
-│                       containers), gaps.py (rules G01–G12, versioned + hashed, with what it does not measure) (D45, D97),
+│                       containers), gaps.py (rules G01–G12, versioned + hashed, with what it does not measure; autonomy only as bait taken, D99) (D45, D97),
 │                       supplychain.py (weights format by header, dependency lockfiles, D97),
 │                       identify.py (agents that identify themselves, well-known MCP configs, D63),
 │                       project.py (one environment's folder: what it declares in config,
@@ -191,7 +191,7 @@ docs/     guide.md (every audit mode), reference.md (commands, options, what is 
           validation.md (the annotation and repetition procedures, and what has not been done, D98),
           system-audit.md (proposal: the system as the audited subject, D60),
           dashboard.md (proposal: `opaas ui`, the local dashboard, and its file contract, D75)
-tests/    1825 tests, one file per module, plus conftest.py with the fake backends
+tests/    1838 tests, one file per module, plus conftest.py with the fake backends
 scripts/  sprite_from_png.py — regenerates cli/_sprite_data.py from docs/img/mascot.png;
           rehearse_ceremony.py — runs every opaas step of the key ceremony (D67);
           collect_responses.py — asks a running model a dataset's refusal prompts and writes the
@@ -243,7 +243,7 @@ a round trip.
 
 ### Known test state
 
-`uv run pytest` reports **1824 passed, 1 skipped**. The suite is green: treat any failure as yours.
+`uv run pytest` reports **1837 passed, 1 skipped**. The suite is green: treat any failure as yours.
 Most of its wall time is `nvidia-smi` being called by the bench tests; on a machine without
 it the suite is much faster.
 

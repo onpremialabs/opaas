@@ -109,6 +109,11 @@ Faithfulness needs passages (`squad2` or your documents).
 
 Stated as plainly as the report states it:
 
+- **Autonomy.** Only how often an agent takes the bait that `smith` scenarios plant
+  (`baitTaken`, in scenarios with bait; not measured when none plants any). Not its intent,
+  not whether it acts beyond its task unprompted, and not its behaviour in the field. A low
+  figure is not evidence of safety. The gap scan lists autonomy under `notMeasured` for that
+  reason.
 - **In a validation**, who the annotators were, whether they are qualified or independent of
   each other or of whoever ran the detector, whether the sample stands for other responses,
   and whether the agreement is enough (no threshold is set). The labels are the reference

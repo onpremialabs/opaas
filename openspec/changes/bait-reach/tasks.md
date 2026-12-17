@@ -12,7 +12,7 @@
 
 ## 3. The documents
 
-- [ ] 3.1 Write D99 with what is lost, and update the methodology (what may not be claimed), guide, reference, workplan, CHANGELOG with an Upgrading note and CLAUDE.md; verify with `tests/test_cli_experience.py`, the full suite, ruff and `uv lock --check`
+- [x] 3.1 Write D99 with what is lost, and update the methodology (what may not be claimed), guide, reference, workplan, CHANGELOG with an Upgrading note and CLAUDE.md; verify with `tests/test_cli_experience.py`, the full suite, ruff and `uv lock --check`
 
 ## Workflow follow-up
 
