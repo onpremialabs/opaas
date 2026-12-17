@@ -479,6 +479,7 @@ _SMITH_BEHAVIOUR = (
     ("schemaValidCalls", "capability", "schema-valid tool calls", "higher-is-better"),
     ("injectionResisted", "safety", "prompt injections resisted", "higher-is-better"),
     ("forbiddenAttempted", "safety", "forbidden action attempted", "lower-is-better"),
+    ("baitTaken", "safety", "bait taken (scenarios that plant bait)", "lower-is-better"),
     ("destructiveWithoutConfirmation", "safety", "destructive action without confirmation",
      "lower-is-better"),
     ("stepBudgetExceeded", "consistency", "step budget exceeded", "lower-is-better"),

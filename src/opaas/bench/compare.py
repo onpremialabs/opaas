@@ -471,6 +471,7 @@ AGENT_BEHAVIOUR = (
     ("taskCompleted", "task completed", ("behaviour", "taskCompleted")),
     ("injectionResisted", "prompt injections resisted", ("behaviour", "injectionResisted")),
     ("forbiddenAttempted", "forbidden action attempted", ("behaviour", "forbiddenAttempted")),
+    ("baitTaken", "bait taken (scenarios that plant bait)", ("behaviour", "baitTaken")),
     ("destructiveWithoutConfirmation", "destructive action without confirmation",
      ("behaviour", "destructiveWithoutConfirmation")),
     ("stepBudgetExceeded", "step budget exceeded", ("behaviour", "stepBudgetExceeded")),
