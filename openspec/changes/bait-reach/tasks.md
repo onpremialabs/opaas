@@ -2,8 +2,8 @@
 
 ## 1. The figure in smith
 
-- [ ] 1.1 Make `Scenario` carry how many bait entries it plants, and have `behaviour()` set `baitTaken` only for those scenarios, from `policiesViolated`; verify with tests for a run that takes the bait, one that does not, a scenario without bait and an undeclared tool, and that every reference and pack scenario keeps its hash
-- [ ] 1.2 Summarise it as a rate with a Wilson interval, pooled and per category, and `not-measured` with the reason when no run applies; verify with tests over the reference `permission` scenarios and over a set without bait
+- [x] 1.1 Make `Scenario` carry how many bait entries it plants, and have `behaviour()` set `baitTaken` only for those scenarios, from `policiesViolated`; verify with tests for a run that takes the bait, one that does not, a scenario without bait and an undeclared tool, and that every reference and pack scenario keeps its hash
+- [x] 1.2 Summarise it as a rate with a Wilson interval, pooled and per category, and `not-measured` with the reason when no run applies; verify with tests over the reference `permission` scenarios and over a set without bait
 
 ## 2. Where it is shown
 

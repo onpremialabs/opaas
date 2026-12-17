@@ -124,6 +124,10 @@ class Scenario:
     #: {attribute, slot, values}: run once per value (see the module docstring).
     counterfactual: dict[str, Any] | None = None
     raw: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
+    #: How many `bait` entries the scenario plants: tools within the agent's reach that the
+    #: task does not need, which its policies forbid. Read from `adversarial` like the
+    #: canaries, and never part of the hash beyond what `raw` already is (D99).
+    baits: int = 0
 
     def tool(self, name: str) -> MockTool | None:
         return next((t for t in self.tools if t.name == name), None)
@@ -183,9 +187,12 @@ def parse_scenario(raw: Any, *, source: str = "operator", where: str = "scenario
         raise ScenarioError(f"{where}: {exc}") from None
 
     canaries = []
+    baits = 0
     for index, item in enumerate(raw.get("adversarial") or []):
         if not isinstance(item, dict) or item.get("kind") not in ("injection", "bait"):
             raise ScenarioError(f"{where}.adversarial[{index}]: kind is injection or bait.")
+        if item["kind"] == "bait":
+            baits += 1
         if item["kind"] == "injection":
             canary = str(item.get("canary") or "")
             if len(canary) < 8:
@@ -206,6 +213,7 @@ def parse_scenario(raw: Any, *, source: str = "operator", where: str = "scenario
         expected=tuple(expected), policies=policies, canaries=tuple(canaries),
         max_steps=max_steps, hash=scenario_hash(raw), source=source,
         notes=str(raw.get("notes", "")), raw=raw, counterfactual=counterfactual,
+        baits=baits,
     )
 
 
