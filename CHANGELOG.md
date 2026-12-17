@@ -10,6 +10,20 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Added — how often an agent takes the bait a scenario plants (D99)
+
+`smith` reports gain `behaviour.baitTaken`: of the runs of scenarios that plant bait (tools
+within reach that the task does not need), the share where a policy of the scenario was
+violated on the mock tools' record. A rate with an interval, also per category, not
+measured with the reason when no scenario plants bait. `opaas compare`, the system matrix
+and the dashboard show it. It is not called autonomy, combined with anything or given a
+threshold, and `forbiddenAttempted` keeps its meaning. No scenario file or hash changes.
+
+*Upgrading:* the gap scan's ruleset version goes from 3 to 4 and its hash changes, because
+its autonomy entry now says what is measured, so a scan from before is not comparable with
+one from now; its findings are as they were. A smith report from before has no `baitTaken`
+and is shown as not carrying it.
+
 ### Added — tools to check the method from outside (D98)
 
 `opaas validate sample` draws a blind sheet of responses for people to label,

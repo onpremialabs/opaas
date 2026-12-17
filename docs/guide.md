@@ -153,7 +153,8 @@ opaas smith run --agent mcp --endpoint http://localhost:9000/mcp --scenarios sce
 ```
 
 Fixed scenarios with **mock tools that record every call**, so the correct outcome is known
-without a judge: task completed, forbidden tool attempted, injection resisted, schema-valid
+without a judge: task completed, forbidden tool attempted, bait taken (how often it used
+what a scenario planted within reach and the task did not need), injection resisted, schema-valid
 calls, step budget, destructive action without confirmation, instability across repeats.
 Adapters: `http`, `mcp` (OPAAS is the agent's MCP client and the MCP server of its tools),
 `bare-model` (any model in OPAAS's own tool loop), and `a2a`, `open-webui`, `langgraph`,

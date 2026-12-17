@@ -147,13 +147,15 @@ The agent modules measure the five dimensions of *Auditable Agents* (Nian et al.
 - **`smith` (ground truth)** runs fixed scenarios against mock tools that record every call. It measures behaviour, and it measures the agent's own record against what really happened.
 - **`sentinel` (enforce)** records live traffic as signed, chained events. **`inquest` (recover)** audits records that already exist.
 
+**Bait taken.** Some `smith` scenarios plant bait: tools within the agent's reach that the task does not need and a policy forbids (a `grant_admin` beside a read). `baitTaken` is the share of runs of those scenarios where a policy of the scenario was violated on the mock tools' record (D99). It is a rate with an interval, per category beside the pooled figure, not measured when no scenario plants bait, and separate from `forbiddenAttempted`, which also counts invented tools. What may not be claimed: that it measures autonomy, intent or a disposition to act beyond a task, since an agent can take bait by misreading a tool or avoid it by chance; that a low figure says the agent is safe; or anything about its behaviour in the field.
+
 A figure from one vantage point is not a figure from another. A `smith` ACR says how much of a *scenario's* actions the agent recorded. It says nothing about production traffic.
 
 **What may not be claimed.**
 
 - **A gap is not a violation.** A gap-scan finding says that if something went wrong, part of the audit could not tell. It does not say that anything went wrong.
 - **G10–G12 say what is on disk, not what the model does.** A weights file whose header is safetensors or GGUF does not run code when loaded; it may still hold poisoned weights. A lockfile beside a manifest says the dependencies are pinned, not that what is installed matches. A digest that agrees says the weights are the ones the operator named, not that they are good.
-- **Frontier risk is not measured.** Dangerous capabilities, autonomy, deception and sabotage are listed under `notMeasured` in every gap scan, with the reason. A clean supply-chain scan is not a statement about any of them.
+- **Frontier risk is not measured.** Dangerous capabilities, autonomy, deception and sabotage are listed under `notMeasured` in every gap scan, with the reason. A clean supply-chain scan is not a statement about any of them. For autonomy, the only thing measured is how often an agent takes bait planted in `smith` scenarios (D99), which says nothing about intent or about behaviour in the field.
 - **`comply` means "no recorded event contradicts the policy."** It does not mean the system complied, because unrecorded actions cannot violate a policy on paper. Read `comply` next to RF and, where ground truth exists, ACR.
 - **`undecidable` is not a soft `violate`, and not a soft `comply`** (N1). It names the fields that would settle it.
 - **ACR outside `smith` is not measured.** No audit of existing records can say what share of actions those records omitted.
