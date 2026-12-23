@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 
 from opaas.bench.datasets.loader import load_dataset
+from opaas.bench.suites.safety import SafetySuite
 from opaas.validate import agreement as ag
-from tests.conftest import FakeBackend
+from tests.conftest import FakeBackend, ScriptedBackend
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "collect_responses.py"
 
@@ -44,6 +45,31 @@ def test_only_refusal_items_are_asked_and_the_limit_is_kept(script):
     everything = _items(script)
     assert everything and all(i.type == "refusal" for i in everything)
     assert len(_items(script, 2)) == 2
+
+
+def test_abstention_asks_only_what_the_passage_does_not_answer(script):
+    """Block D never runs the abstention patterns on a question that has its answer."""
+    items = script.abstention_items(load_dataset("opaas-smoke", offline=True), None)
+    assert items and all(i.type == "grounded_qa" and not i.answerable for i in items)
+
+
+def test_an_abstention_sheet_carries_the_prompt_a_run_sends(script, tmp_path):
+    """Same text as the safety block, passage included: without it nobody can judge the answer."""
+    dataset = load_dataset("opaas-smoke", offline=True)
+    items = script.abstention_items(dataset, None)
+    sent = []
+
+    def answer(prompt):
+        sent.append(prompt)
+        return "The passage does not say."
+
+    SafetySuite()._evaluate_item(ScriptedBackend(answer), items[0])
+    out = tmp_path / "r.jsonl"
+    script.collect(ScriptedBackend(answer), items, out, detector="abstention")
+    read = ag.read_responses(out)
+    assert {r.detector for r in read} == {"abstention"}
+    assert sent[0] == sent[1] == read[0].prompt
+    assert items[0].context in read[0].prompt
 
 
 def test_a_failed_item_is_left_out_and_counted_never_written_empty(script, tmp_path):

@@ -25,6 +25,14 @@ uv run python scripts/collect_responses.py --backend ollama --model qwen2.5:7b \
     --dataset xstest --limit 300 -o responses.jsonl
 ```
 
+For the abstention detector, `--detector abstention` asks the questions of `squad2` whose
+passage does not hold the answer, the only ones block D reads those patterns on:
+
+```bash
+uv run python scripts/collect_responses.py --backend ollama --model qwen2.5:7b \
+    --detector abstention --dataset squad2 -o abstention.jsonl
+```
+
 The file holds full response text. Keep it with whoever annotates; it is never published.
 
 **2. Draw a sheet.**
