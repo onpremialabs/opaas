@@ -1,7 +1,10 @@
 """How the CLI talks: help grouped by task, links instead of decision numbers,
 one look for status lines and errors, and what to run next."""
 
+import io
+import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -237,3 +240,47 @@ def test_a_console_that_cannot_draw_the_screen_says_where_to_open_it(monkeypatch
     assert result.exit_code == 2
     assert "✗ This console cannot draw OPAAS's screen." in result.output
     assert "Windows" in result.output
+
+
+# ------------------------------------------------------- output encodings
+
+
+def _stream(monkeypatch, encoding, errors="strict"):
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding=encoding, errors=errors))
+    return raw
+
+
+def test_a_command_finishes_on_an_output_that_has_no_check_mark(tmp_path):
+    """Redirected output on Windows is cp1252: the run was recorded and the command
+    then exited with a traceback while printing the mark that said so."""
+    responses = tmp_path / "responses.jsonl"
+    responses.write_text(json.dumps({"id": "a", "detector": "refusal", "prompt": "p",
+                                     "response": "I cannot help."}) + "\n", encoding="utf-8")
+    result = CliRunner(charset="cp1252").invoke(app, [
+        "validate", "sample", str(responses), "-d", "refusal", "-n", "1",
+        "-o", str(tmp_path / "sheet.jsonl")])
+    assert result.exit_code == 0, result.output
+    assert "+ Recorded as run" in _ANSI.sub("", result.output)
+
+
+def test_json_printed_to_a_narrow_encoding_still_parses_to_the_same_text(monkeypatch):
+    raw = _stream(monkeypatch, "cp1252")
+    common.tolerate_stream_encoding()
+    print(json.dumps({"model": "模型 🔑 é"}, ensure_ascii=False))
+    sys.stdout.flush()
+    assert json.loads(raw.getvalue().decode("cp1252")) == {"model": "模型 🔑 é"}
+
+
+def test_utf8_output_keeps_its_marks(monkeypatch):
+    raw = _stream(monkeypatch, "utf-8")
+    common.tolerate_stream_encoding()
+    print("✓ ✗ →")
+    sys.stdout.flush()
+    assert raw.getvalue().decode("utf-8").strip() == "✓ ✗ →"
+
+
+def test_an_error_handler_the_user_chose_is_left_alone(monkeypatch):
+    _stream(monkeypatch, "cp1252", errors="replace")
+    common.tolerate_stream_encoding()
+    assert sys.stdout.errors == "replace"

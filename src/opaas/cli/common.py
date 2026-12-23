@@ -7,6 +7,7 @@ importing the whole bench CLI.
 
 from __future__ import annotations
 
+import codecs
 import getpass
 import json
 import os
@@ -60,6 +61,39 @@ err_console = Console(stderr=True, emoji=False)
 MARK_OK, MARK_WARN, MARK_ERROR = "✓", "!", "✗"
 #: The accent of OPAAS's palette (`cli/banner.py`), for commands to copy.
 ACCENT = "#c8873f"
+
+#: What a mark becomes on a stream whose encoding has no such character.
+_ASCII_MARKS = {MARK_OK: "+", MARK_ERROR: "x", "→": "->"}
+_ENCODING_FALLBACK = "opaas-fallback"
+
+
+def _encoding_fallback(exc: UnicodeError) -> tuple[str, int]:
+    """The marks in ASCII; anything else as its JSON escape, so nothing is lost
+    and JSON printed to the stream still parses to the same text."""
+    if not isinstance(exc, UnicodeEncodeError):
+        raise exc
+    missing = exc.object[exc.start:exc.end]
+    return "".join(_ASCII_MARKS.get(char) or json.dumps(char)[1:-1] for char in missing), exc.end
+
+
+codecs.register_error(_ENCODING_FALLBACK, _encoding_fallback)
+
+
+def tolerate_stream_encoding() -> None:
+    """Keeps a command from failing because its output cannot spell a character.
+
+    Redirected output on Windows is written in the ANSI code page, usually
+    cp1252, which has no ✓: a command did its work, recorded the run, and then
+    exited with a traceback while saying so. Only the way an unencodable
+    character is written changes. The encoding stays the one the environment
+    chose, and so does an error handler somebody asked for.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        # Python's own defaults: strict on stdout, backslashreplace on stderr.
+        if (getattr(stream, "errors", None) in ("strict", "backslashreplace")
+                and hasattr(stream, "reconfigure")):
+            stream.reconfigure(errors=_ENCODING_FALLBACK)
+
 
 #: A sentence boundary: the first one splits a one-part message in two.
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z`'\"(])")

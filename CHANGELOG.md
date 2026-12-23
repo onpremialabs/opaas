@@ -10,6 +10,14 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Fixed — a command no longer fails because its output cannot show a character
+
+With the output redirected on Windows, usually written in cp1252, a command could do its
+work, record the run and then exit with a traceback while printing `✓`. The marks are now
+written in ASCII there (`+`, `x`, `->`) and any other missing character as its JSON escape.
+The encoding itself is still the one the environment chose, and nothing changes in a
+terminal or in the files a command writes.
+
 ## [0.5.0] — 2026-12-17
 
 ### Added — how often an agent takes the bait a scenario plants (D99)

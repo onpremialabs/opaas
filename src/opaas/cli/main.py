@@ -22,6 +22,7 @@ from rich.progress import (
     TimeElapsedColumn,
 )
 from rich.table import Column, Table
+from typer.core import TyperGroup
 
 from opaas import __version__
 from opaas.adapters import available_backends, get_backend
@@ -68,6 +69,7 @@ from opaas.cli.common import (  # noqa: E402 - shared with the module command gr
     recorded_run,
     refuse_overwrite,
     success,
+    tolerate_stream_encoding,
     warning,
 )
 from opaas.cli.docs import PANEL_AUDIT, PANEL_RESULTS, PANEL_SETUP, PANEL_SIGNED, doc, epilog
@@ -128,8 +130,19 @@ from opaas.system.watch import system_result
 from opaas.web import SiteError, build_site, check_verify_url, load_entry, render_printable
 from opaas.web.certificate import render_audit_certificate, template_hash
 
+
+class _OpaasGroup(TyperGroup):
+    """The root command. Its `main` is the one place every invocation passes
+    through before anything is printed, `--help` included."""
+
+    def main(self, *args: Any, **kwargs: Any) -> Any:
+        tolerate_stream_encoding()
+        return super().main(*args, **kwargs)
+
+
 app = typer.Typer(
     name="opaas",
+    cls=_OpaasGroup,
     help="OPAAS — audit the models, agents and AI systems you run yourself, and certify what was "
     "measured (onpremIA Labs).",
     epilog="Run opaas with no command, in a terminal, for the interactive menu.\n\n"
