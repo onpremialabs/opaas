@@ -264,6 +264,25 @@ def test_a_command_finishes_on_an_output_that_has_no_check_mark(tmp_path):
     assert "+ Recorded as run" in _ANSI.sub("", result.output)
 
 
+@pytest.mark.parametrize("errors", ["strict", "surrogateescape"])
+def test_the_mark_is_written_whichever_handler_python_opened_stdout_with(monkeypatch, errors):
+    """Python opens stdout with surrogateescape when the locale is C, as under Git
+    Bash on Windows: covering strict alone left the crash there."""
+    raw = _stream(monkeypatch, "cp1252", errors)
+    common.tolerate_stream_encoding()
+    common.success("done", out=Console(file=sys.stdout))
+    sys.stdout.flush()
+    assert _ANSI.sub("", raw.getvalue().decode("cp1252")).strip() == "+ done"
+
+
+def test_an_undecodable_byte_of_a_file_name_goes_out_as_it_came_in(monkeypatch):
+    raw = _stream(monkeypatch, "utf-8", "surrogateescape")
+    common.tolerate_stream_encoding()
+    print(b"caf\xe9".decode("utf-8", "surrogateescape"), end="")
+    sys.stdout.flush()
+    assert raw.getvalue() == b"caf\xe9"
+
+
 def test_json_printed_to_a_narrow_encoding_still_parses_to_the_same_text(monkeypatch):
     raw = _stream(monkeypatch, "cp1252")
     common.tolerate_stream_encoding()

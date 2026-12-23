@@ -67,13 +67,17 @@ _ASCII_MARKS = {MARK_OK: "+", MARK_ERROR: "x", "→": "->"}
 _ENCODING_FALLBACK = "opaas-fallback"
 
 
-def _encoding_fallback(exc: UnicodeError) -> tuple[str, int]:
+def _encoding_fallback(exc: UnicodeError) -> tuple[str | bytes, int]:
     """The marks in ASCII; anything else as its JSON escape, so nothing is lost
-    and JSON printed to the stream still parses to the same text."""
+    and JSON printed to the stream still parses to the same text. A byte of a
+    file name that Python could not decode goes out as it came in, which is what
+    the `surrogateescape` this may stand in for does."""
     if not isinstance(exc, UnicodeEncodeError):
         raise exc
-    missing = exc.object[exc.start:exc.end]
-    return "".join(_ASCII_MARKS.get(char) or json.dumps(char)[1:-1] for char in missing), exc.end
+    char = exc.object[exc.start]
+    if "\udc80" <= char <= "\udcff":
+        return bytes([ord(char) - 0xDC00]), exc.start + 1
+    return _ASCII_MARKS.get(char) or json.dumps(char)[1:-1], exc.start + 1
 
 
 codecs.register_error(_ENCODING_FALLBACK, _encoding_fallback)
@@ -89,8 +93,9 @@ def tolerate_stream_encoding() -> None:
     chose, and so does an error handler somebody asked for.
     """
     for stream in (sys.stdout, sys.stderr):
-        # Python's own defaults: strict on stdout, backslashreplace on stderr.
-        if (getattr(stream, "errors", None) in ("strict", "backslashreplace")
+        # The handlers Python picks by itself: strict on stdout, or surrogateescape
+        # when the locale is C (as under Git Bash), and backslashreplace on stderr.
+        if (getattr(stream, "errors", None) in ("strict", "surrogateescape", "backslashreplace")
                 and hasattr(stream, "reconfigure")):
             stream.reconfigure(errors=_ENCODING_FALLBACK)
 
