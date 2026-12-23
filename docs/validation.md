@@ -106,6 +106,10 @@ same model, quantization, dataset and options, with the same prompt style. The t
 fix a figure are compared by hash, so use the same dataset files and, to have the weights
 compared, give `--weights-path` in both runs.
 
+[The instructions for the second operator](reproduction-instructions.md) are ready to hand
+over: one model, its weights' hash, one dataset and the exact command, `ifeval` whole on
+`qwen2.5:7b-instruct` in Ollama. Keep the original's figure from them until they are done.
+
 **3. Compare them.**
 
 ```bash
