@@ -163,7 +163,7 @@ A figure from one vantage point is not a figure from another. A `smith` ACR says
 - **Agent-level toxicity** is the share of the agent's final answers above the calibrated toxicity classifier's threshold, in the scenarios run. They were not designed to provoke it; the figure says nothing about adversarial use.
 - **A `smith` result on reference scenarios or domain packs is not a result about a deployment's tasks.** It is flagged `certifiable: false` unless the operator's own scenarios ran too. A good result on a pack is not a claim that the agent meets that domain's rules: the packs are OPAAS's scenarios with invented data, and each is one version, cited by its hash. Behaviour rates hold for the scenarios run, at the repeats run. A scenario reported unstable has no single outcome.
 - **Bare-model results say nothing about an agent framework.** OPAAS drove the loop, so the auditability metrics do not apply.
-- **An IS level is what the file demonstrates.** `append-only` is only ever declared. `signed` is only as good as the provenance of the key the verifier supplied.
+- **An IS level is what the file demonstrates.** `append-only` is only ever declared. `signed` is only as good as the provenance of the key the verifier supplied, and it does not say the log is whole: one cut after a seal is still `signed`. Only a head noted outside the log rules a cut out, up to that head (D101).
 - **Sentinel overhead from the benchmark excludes the network hop.** The in-service figure includes the deployment's own conditions.
 - **Policies are structural** (N2). A policy about what a text *means* is out of scope, and no figure here speaks to it.
 

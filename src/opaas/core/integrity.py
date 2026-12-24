@@ -14,6 +14,11 @@ file *demonstrates*:
 - `none`: anything else, including a chained log whose chain is broken —
   which is reported as broken, not merely as unchained.
 
+**A file cannot show that its end is still there.** One cut right after a
+seal verifies like a whole one. `expected_head`, a `<seq>:<hash>` the verifier
+noted outside the reach of whoever keeps the log, is what detects it: the log
+must still hold that entry (D101).
+
 The time and bytes it took are recorded too: verification cost (VC) is the
 paper's diagnostic for whether anyone will actually run the check.
 """
@@ -21,6 +26,7 @@ paper's diagnostic for whether anyone will actually run the check.
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -36,6 +42,7 @@ def assess_log(
     *,
     public_key: Ed25519PublicKey | None = None,
     declared_append_only: bool = False,
+    expected_head: tuple[int, str] | None = None,
 ) -> dict[str, Any]:
     """The IS level the file demonstrates, with VC and every problem found."""
     started = time.perf_counter()
@@ -57,6 +64,24 @@ def assess_log(
         except EventError as exc:
             result["problems"].append(str(exc))
         result["seals"] = len(seals)
+        if entries and not seals and public_key is not None:
+            result["problems"].append(
+                "A key was supplied to verify seals and the log carries none: either it was "
+                "never sealed or its seals were removed."
+            )
+        if expected_head is not None:
+            seq, head = expected_head
+            result["expectedHead"] = f"{seq}:{head}"
+            if seq >= len(entries):
+                result["problems"].append(
+                    f"The log ends before entry {seq}, the head it was expected to hold: "
+                    f"{seq + 1 - len(entries)} or more entries are missing from its end."
+                )
+            elif entries[seq].get("hash") != head:
+                result["problems"].append(
+                    f"Entry {seq} is not the head this log was expected to hold: the log "
+                    "was rewritten, or the reference is another log's."
+                )
         if seals and chained:
             if public_key is None:
                 result["problems"].append(
@@ -69,7 +94,12 @@ def assess_log(
                 result["sealedEntries"] = covered
                 result["unsealedTail"] = len(entries) - covered
                 signed = covered > 0 and not problems
+                result["closed"] = (signed and seals[-1].closing
+                                    and seals[-1].up_to == len(entries) - 1)
     except EventError:
+        if expected_head is not None:
+            result["problems"].append("The file is not an OPAAS event log, so the expected "
+                                      "head could not be looked for in it.")
         result["format"] = _plain_format(path)
         result["entries"] = _count_lines(path)
 
@@ -84,6 +114,16 @@ def assess_log(
         "requires": "the verifier's public key" if signed else "nothing but the file",
     }
     return result
+
+
+def parse_head(text: str) -> tuple[int, str]:
+    """`41:sha256:…`, as `EventLog.reference` and the proxy write it on stopping."""
+    seq, _, head = text.strip().partition(":")
+    if not seq.isdecimal() or not re.fullmatch(r"sha256:[0-9a-f]{64}", head):
+        raise ValueError(f"'{text}' is not a log's head. Write it as <seq>:sha256:<64 hex "
+                         "digits>: a seal's upTo and headHash, or what the proxy printed "
+                         "when it stopped.")
+    return int(seq), head
 
 
 def _plain_format(path: Path) -> str:
@@ -113,4 +153,4 @@ def _count_lines(path: Path) -> int:
         return 0
 
 
-__all__ = ["assess_log"]
+__all__ = ["assess_log", "parse_head"]

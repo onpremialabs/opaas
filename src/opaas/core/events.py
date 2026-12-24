@@ -24,8 +24,12 @@ was sent to anyone holding the value, without publishing the value.
 record with the hash of the previous one, and every so often a *seal* line
 signs the head of the chain with an Ed25519 key. The chain makes any
 rewrite of a past record detectable; the seal says who vouches for the
-chain up to that point. The key is an operational key, never the root key
-(key-custody.md), and a verifier never takes it from the log (invariant 6).
+chain up to that point. A producer that stops on purpose ends with a
+*closing* seal, so a normal end can be told from a kill. No file shows on its
+own that nothing was cut from its end, though: for that the auditor needs the
+head as it was noted somewhere else (`EventLog.reference`, D101). The key is
+an operational key, never the root key (key-custody.md), and a verifier never
+takes it from the log (invariant 6).
 """
 
 from __future__ import annotations
@@ -230,10 +234,13 @@ class Seal:
     signed_at: str
     verification_method: str
     proof_value: str
+    #: The producer stopped here on purpose. Signed, and only written when true.
+    closing: bool = False
 
     def payload(self) -> dict[str, Any]:
-        return {"upTo": self.up_to, "headHash": self.head_hash, "signedAt": self.signed_at,
-                "verificationMethod": self.verification_method}
+        payload = {"upTo": self.up_to, "headHash": self.head_hash, "signedAt": self.signed_at,
+                   "verificationMethod": self.verification_method}
+        return {**payload, "closing": True} if self.closing else payload
 
 
 def _entry_hash(seq: int, previous: str, record: dict[str, Any]) -> str:
@@ -265,16 +272,25 @@ class EventLog:
         self._seal_every = max(1, seal_every)
         self._lock = threading.Lock()
         self._seq, self._head, self._unsealed = 0, GENESIS, 0
+        self._closed = False
         if path.exists():
-            entries, _ = read_log(path)
+            entries, seals = read_log(path)
             if entries:
                 verify_chain(entries)
                 self._seq = entries[-1]["seq"] + 1
                 self._head = entries[-1]["hash"]
+                self._closed = bool(seals) and seals[-1].closing \
+                    and seals[-1].up_to == self._seq - 1
 
     @property
     def head(self) -> str:
         return self._head
+
+    @property
+    def reference(self) -> str | None:
+        """`<seq>:<hash>` of the last entry: what to note elsewhere to detect a cut later."""
+        with self._lock:
+            return f"{self._seq - 1}:{self._head}" if self._seq else None
 
     def append(self, record: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
@@ -288,6 +304,7 @@ class EventLog:
             self._seq += 1
             self._head = entry["hash"]
             self._unsealed += 1
+            self._closed = False
             if self._key is not None and self._unsealed >= self._seal_every:
                 self._seal_locked()
             return entry
@@ -297,18 +314,22 @@ class EventLog:
         with self._lock:
             return self._seal_locked()
 
-    def _seal_locked(self) -> Seal | None:
-        if self._key is None or self._seq == 0 or self._unsealed == 0:
+    def close(self) -> Seal | None:
+        """Signs the head as the place the producer stopped. Once per stop."""
+        with self._lock:
+            return None if self._closed else self._seal_locked(closing=True)
+
+    def _seal_locked(self, *, closing: bool = False) -> Seal | None:
+        if self._key is None or self._seq == 0 or (self._unsealed == 0 and not closing):
             return None
-        payload = {"upTo": self._seq - 1, "headHash": self._head, "signedAt": utcnow_iso(),
-                   "verificationMethod": self._key_id}
-        signature = self._key.sign(canonicalize(payload))
         seal = Seal(
-            up_to=payload["upTo"], head_hash=self._head, signed_at=payload["signedAt"],
-            verification_method=str(self._key_id), proof_value="z" + b58encode(signature),
+            up_to=self._seq - 1, head_hash=self._head, signed_at=utcnow_iso(),
+            verification_method=str(self._key_id), proof_value="", closing=closing,
         )
+        seal.proof_value = "z" + b58encode(self._key.sign(canonicalize(seal.payload())))
         self._write({"seal": {**seal.payload(), "proofValue": seal.proof_value}})
         self._unsealed = 0
+        self._closed = closing
         return seal
 
     def _write(self, line: dict[str, Any]) -> None:
@@ -332,7 +353,8 @@ def read_log(path: Path) -> tuple[list[dict[str, Any]], list[Seal]]:
             s = item["seal"]
             try:
                 seals.append(Seal(int(s["upTo"]), str(s["headHash"]), str(s["signedAt"]),
-                                  str(s["verificationMethod"]), str(s["proofValue"])))
+                                  str(s["verificationMethod"]), str(s["proofValue"]),
+                                  s.get("closing") is True))
             except (KeyError, TypeError, ValueError):
                 raise EventError(f"{path}:{number} is a malformed seal.") from None
         elif {"seq", "previousHash", "event", "hash"} <= item.keys():

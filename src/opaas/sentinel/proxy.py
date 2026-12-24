@@ -14,6 +14,14 @@ policies marked `enforce: block` refuse the action, those marked `enforce:
 approve` hold it for a human, and an action a policy cannot decide is held
 too rather than rounded to allowed or refused (N1).
 
+**The gate decides on every event, one at a time (D100).** Judging a request
+and counting it is a single step, so requests sent at once cannot each find
+room under the same limit. A request counts from the moment it is judged:
+forwarded, held or refused. The proxy keeps the last `history` events to
+relate one to another; what a `max_count` policy counted in older ones is
+carried forward, and a log that already holds events is read back at start-up,
+so neither harmless calls nor a restart sets a limit back to zero.
+
 **What is kept (N4).** Request and response bodies are recorded as SHA-256
 digests. Only the fields named in `keep` travel in clear: by default the
 model, sampling settings, token usage, finish reason, and the *names* of
@@ -68,6 +76,7 @@ next to the audit.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import signal
@@ -88,9 +97,11 @@ from opaas.core.events import (
     PHASES,
     EventLog,
     parse_actor_chain,
+    read_log,
+    records,
     utcnow_iso,
 )
-from opaas.core.policy import UNDECIDABLE, VIOLATE, Policy, decide
+from opaas.core.policy import COMPLY, UNDECIDABLE, VIOLATE, Policy, Tally, decide
 from opaas.core.stats import summarize
 from opaas.sentinel.gate import ApprovalQueue
 from opaas.sentinel.permit import Permit, Refused
@@ -160,12 +171,16 @@ class _Pending:
     status: int | None = None
     content_encoding: str | None = None
     truncated: bool = False
-    #: Written ahead and already in the history, so it is not added to it again.
-    ahead: bool = False
+    #: Already in the history, so it is not added to it again.
+    remembered: bool = False
 
 
 def pick(document: Any, paths: Sequence[str]) -> dict[str, Any]:
-    """The kept subset of a JSON document, nested as in the document."""
+    """The kept subset of a JSON document: each path, as one dotted key, and its value.
+
+    `{"params.arguments.amount": 20}`, which a policy reads as
+    `args.value.params.arguments.amount` (`core.policy.resolve`).
+    """
     kept: dict[str, Any] = {}
     for path in paths:
         value = _walk(document, path.split("."))
@@ -244,10 +259,22 @@ class SentinelProxy:
         # A containment's addresses are its own: an HTTP_PROXY of the host has no part in them.
         self._client = httpx.Client(timeout=timeout_s, transport=transport,
                                     trust_env=destinations is None)
-        self._history: deque[dict[str, Any]] = deque(maxlen=history)
+        self._history: deque[dict[str, Any]] = deque()
+        self._history_limit = history
+        #: What each `max_count` policy counted in the events the history let go.
+        self._tallies = {p.id: Tally() for p in self.policies if p.kind == "max_count"}
         self._failures: dict[tuple, bool] = {}
         self._last_failure_in_trace: dict[str, str] = {}
         self._lock = threading.Lock()
+        #: Held while a request is judged and counted, never while a person decides.
+        #: Taken before `_lock`, which guards the history itself.
+        self._deciding = threading.Lock()
+        if self.policies and log.path.exists():
+            for event in records(read_log(log.path)[0]):
+                # The notice of a held action is not an action: that has its own record.
+                if not (event.get("phase") == "pending"
+                        and (event.get("extra") or {}).get("for")):
+                    self._add(event)
         self.overhead_ms: list[float] = []
         #: Outcomes a containment could not write. Their requests are in the log.
         self.unwritten = 0
@@ -295,6 +322,8 @@ class SentinelProxy:
             if self.destinations is not None:
                 self._write_ahead(pending)
         except (OSError, ValueError):
+            # It goes nowhere and is in no log, so it does not count either.
+            self._forget(pending)
             if self.destinations is None:
                 raise
             return _unrecorded()
@@ -427,7 +456,9 @@ class SentinelProxy:
         # In gate mode the enforced policies were decided before forwarding;
         # the observe-only ones are decided now, with the response in hand.
         decided = {d["policy"] for d in record["policyDecisions"]}
-        record["policyDecisions"] += self._decide(record, skip=decided)
+        with self._deciding:
+            record["policyDecisions"] += self._decide(record, skip=decided)
+            self._remember(pending)
         with self._lock:
             key = self._key(record)
             self._failures[key] = error is not None
@@ -438,7 +469,7 @@ class SentinelProxy:
                 else:
                     self._last_failure_in_trace.pop(trace, None)
         try:
-            self._append(record, remembered=pending.ahead)
+            self._append(record)
         except (OSError, ValueError):
             if self.destinations is None:
                 raise
@@ -455,15 +486,33 @@ class SentinelProxy:
         self.log.append({**record, "id": uuid.uuid4().hex,
                          "extra": {**record["extra"], "writeAheadOf": record["id"]}})
         # In the history from now on: a policy counts what is still on its way.
-        with self._lock:
-            self._history.append(record)
-        pending.ahead = True
+        self._remember(pending)
 
-    def _append(self, record: dict[str, Any], *, remembered: bool = False) -> None:
+    def _remember(self, pending: _Pending) -> None:
+        """Puts a request in the history, once."""
+        if pending.remembered:
+            return
+        with self._lock:
+            self._add(pending.record)
+        pending.remembered = True
+
+    def _forget(self, pending: _Pending) -> None:
+        with self._lock:
+            kept = [seen for seen in self._history if seen is not pending.record]
+            self._history = deque(kept)
+        pending.remembered = False
+
+    def _add(self, record: dict[str, Any]) -> None:
+        """Under `_lock`. What the history lets go stays counted."""
+        self._history.append(record)
+        while len(self._history) > self._history_limit:
+            gone = self._history.popleft()
+            for policy in self.policies:
+                if policy.id in self._tallies:
+                    self._tallies[policy.id].add(policy, gone)
+
+    def _append(self, record: dict[str, Any]) -> None:
         self.log.append(record)
-        if not remembered:
-            with self._lock:
-                self._history.append(record)
         for decision in record.get("policyDecisions", []):
             if decision["verdict"] in (VIOLATE, UNDECIDABLE) and self.alert:
                 self.alert({"event": record["id"], "target": record.get("target"), **decision})
@@ -477,6 +526,7 @@ class SentinelProxy:
             return []
         with self._lock:
             history = list(self._history)
+            tallies = copy.deepcopy(self._tallies)
         # Only what came before: a request written ahead is in the history already.
         history = history[:next((i for i, seen in enumerate(history) if seen is record),
                                 len(history))]
@@ -484,11 +534,12 @@ class SentinelProxy:
         for policy in self.policies:
             if (enforce and policy.enforce == "observe") or policy.id in skip:
                 continue
-            verdict = decide(policy, [*history, record])
-            mine = record["id"] in verdict.events
-            outcome = verdict.verdict if mine else "comply"
-            missing = verdict.missing
-            if outcome == "comply" and record["extra"].get("unreadable"):
+            # `forbid` and `require` judge an event on its own; only the others look back.
+            earlier = history if policy.kind in ("precedes", "max_count") else []
+            verdict = decide(policy, [*earlier, record], tallies.get(policy.id))
+            # Not from `verdict.events`: those are the few a report cites.
+            outcome, missing = verdict.for_event(record["id"])
+            if outcome == COMPLY and record["extra"].get("unreadable"):
                 # What it asks for cannot be told, so neither can whether it complies (N1).
                 outcome, missing = UNDECIDABLE, ["body"]
             decision: dict[str, Any] = {"policy": policy.id, "verdict": outcome,
@@ -499,7 +550,9 @@ class SentinelProxy:
         return decisions
 
     def _gate(self, record: dict[str, Any], pending: _Pending) -> ProxyResponse | None:
-        decisions = self._decide(record, enforce=True)
+        with self._deciding:
+            decisions = self._decide(record, enforce=True)
+            self._remember(pending)
         by_id = {p.id: p for p in self.policies}
         blocking = [d for d in decisions
                     if d["verdict"] == VIOLATE and by_id[d["policy"]].enforce == "block"]
@@ -546,6 +599,12 @@ class SentinelProxy:
         if record.get("trace"):
             approval["trace"] = record["trace"]
         self._append(approval)
+        with self._deciding:
+            # The action happens after its approval, so that is its place in the history.
+            self._forget(pending)
+            with self._lock:
+                self._add(approval)
+            self._remember(pending)
         for d in holding:
             d["enforced"] = f"approved by {decision.by}"
         return None
@@ -588,7 +647,7 @@ class SentinelProxy:
                 **summarize(samples, digits=3)}
 
     def close(self) -> None:
-        self.log.seal()
+        self.log.close()
         self._client.close()
 
 
