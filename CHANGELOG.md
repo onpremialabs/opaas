@@ -10,6 +10,8 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-28
+
 **Do not use `opaas sentinel observe --mode gate` (0.2.0 to 0.5.0) or `opaas sentinel contain`
 (0.5.0) as a security control. Upgrade first.** Observe mode forwards everything by
 design, but the verdicts it recorded were affected too.
