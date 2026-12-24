@@ -87,6 +87,13 @@ def _wait_until_stopped() -> None:
         time.sleep(1)
 
 
+def _print_head(proxy: SentinelProxy) -> None:
+    """The one thing that shows a later cut, as long as it is kept somewhere else."""
+    if head := proxy.log.reference:
+        console.print(f"log head {head} · note it outside this host; opaas inquest audit "
+                      "--expect-head checks it", soft_wrap=True)
+
+
 class _TerminalNotifier:
     """Says on this terminal that an action waits, and how to decide it."""
 
@@ -205,6 +212,7 @@ def observe_command(
                 "sentinel-overhead",
                 {"method": "measured in service", "overhead": summary, "mode": mode},
                 environment=None))
+        _print_head(proxy)
         console.print(f"overhead p50 {summary['p50']} ms · p95 {summary['p95']} ms · "
                       f"p99 {summary['p99']} ms over {summary['count']} request(s)")
 
@@ -294,6 +302,7 @@ def contain_command(
         if proxy.unwritten:
             warning(f"{proxy.unwritten} outcome(s) could not be written; the requests are in "
                     "the log.")
+        _print_head(proxy)
 
 
 @app.command("authorise", epilog=epilog("live-test", 96))

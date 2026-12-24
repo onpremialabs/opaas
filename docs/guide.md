@@ -195,12 +195,26 @@ hash-chained `AuditEvent` sealed with an operational key, bodies kept as digests
 who they act for with `X-OPAAS-Actor-Chain: user:alice>agent:planner`. `--keep-output` keeps a
 response field in clear; a stream is assembled first, so the whole answer is kept. `--mode gate`
 (opt-in) blocks what policies forbid and holds actions for a named human approver, notified
-with `--notify-webhook` or `--notify-command` by the action's id and digest, never its content. **Inquest** audits
+with `--notify-webhook` or `--notify-command` by the action's id and digest, never its content.
+While a policy is enforced it also holds any body it cannot read as one action: a JSON-RPC
+batch, a compressed body, a form, a file. **Inquest** audits
 existing records — OPAAS logs, OpenTelemetry GenAI spans, JSONL — integrity first, then every
 structural policy as **comply, violate or undecidable**, each undecidable naming the fields
 that would settle it. **Swarm** compares declared multi-agent flows with observed ones,
 per-edge latency and errors, and contained versus cascaded faults. **Card** answers the
 Auditability Card's Q1–Q6 from that evidence.
+
+**Was the log cut?** A log cannot show that on its own: one cut right after a seal looks whole.
+Keep its head somewhere the agent and whoever runs the proxy cannot change, such as write-once
+storage or a SIEM. The proxy prints it on stopping, and every `seal` line carries one as `upTo`
+and `headHash`. Then:
+
+```bash
+opaas inquest audit events.jsonl --key ops.pub.pem --expect-head 499:sha256:1bcd… --fail-on-integrity
+```
+
+`--fail-on-integrity` exits 1 when the integrity check finds any problem; without it the command
+reports the problem and exits 0.
 
 ```json
 [{"id": "confirm-before-delete", "kind": "precedes", "enforce": "approve",
@@ -421,7 +435,21 @@ there would be lost.
 **Policies** are the structural ones `inquest` uses, with `"enforce": "block"` or `"approve"`,
 and can match `extra.destination`. They read what the log keeps: a policy over an argument needs
 it kept (`--keep params.arguments.amount`), and until then it is undecidable and the action is
-held. So is a body that cannot be read as one action (compressed, a batch, a form, a file).
+held. A kept field is read as `args.value.` and its path, here
+`args.value.params.arguments.amount`:
+
+```json
+[{"id": "small-refunds", "kind": "forbid", "enforce": "block",
+  "scope": {"field": "target", "eq": "refund"},
+  "match": {"field": "args.value.params.arguments.amount", "gte": 100}},
+ {"id": "few-refunds", "kind": "max_count", "max": 5, "period": "day", "enforce": "block",
+  "match": {"field": "target", "eq": "refund"}}]
+```
+
+A `max_count` counts over the whole log, earlier runs and refused calls included, unless it has
+`"period": "day"` (UTC) or a `groupBy`. A new log file starts the count again.
+
+A body that cannot be read as one action (compressed, a batch, a form, a file) is held too.
 
 **What is not controlled.** Calls made inside one container are not seen. Processes and files are
 confined to the sandbox, not judged one by one. What a destination does with a request is not

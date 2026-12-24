@@ -19,6 +19,7 @@ from opaas.cli.common import (
 from opaas.core.credential import load_public_key
 from opaas.core.events import PHASES
 from opaas.core.evidence import envelope, write_document
+from opaas.core.integrity import parse_head
 from opaas.core.policy import PolicyError, load_policies
 from opaas.inquest import FORMATS, audit, import_records, parse_degradation
 from opaas.inquest.audit import AuditError
@@ -50,6 +51,13 @@ def audit_command(
         "--degrade", help="drop-field:<f>, drop-every:<k> or digest-only. Repeatable (Q6).")]
     = None,
     inventory: Annotated[Path | None, typer.Option("--inventory")] = None,
+    expect_head: Annotated[str | None, typer.Option(
+        "--expect-head", help="<seq>:<hash> the log must still hold, noted outside it: a "
+        "seal's upTo and headHash, or what the proxy printed on stopping. Detects a cut.")]
+    = None,
+    fail_on_integrity: Annotated[bool, typer.Option(
+        "--fail-on-integrity", help="Exit 1 when the integrity check found any problem. The "
+        "audit is written either way.")] = False,
     out: Annotated[Path, typer.Option("--out", "-o")] = Path("inquest.json"),
     force: Force = False,
 ) -> None:
@@ -62,7 +70,9 @@ def audit_command(
             raise AuditError(f"Unknown phases {sorted(bad)}. Known: {', '.join(PHASES)}.")
         steps = [parse_degradation(s) for s in degrade or []]
         imported = import_records(source, fmt, public_key=public_key,
-                                  declared_append_only=append_only)
+                                  declared_append_only=append_only,
+                                  expected_head=parse_head(expect_head) if expect_head
+                                  else None)
         limits = read_json(thresholds) if thresholds else None
         environment: dict[str, Any] | None = (
             {"inventory": read_json(inventory).get("inventory")} if inventory else None)
@@ -94,3 +104,7 @@ def audit_command(
     for line in result["limitations"]:
         console.print(f"[dim]limitation: {_plain(line)}[/dim]")
     console.print(f"\n{out} ({digest})")
+    if fail_on_integrity and dims["evidenceIntegrity"]["problems"]:
+        error("[red]The integrity check found problems.[/red] They are listed above and in "
+              "the audit; do not rely on its verdicts until they are explained.")
+        raise typer.Exit(code=1)

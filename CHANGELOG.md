@@ -10,6 +10,47 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+**Do not use `opaas sentinel observe --mode gate` (0.2.0 to 0.5.0) or `opaas sentinel contain`
+(0.5.0) as a security control. Upgrade first.** Observe mode forwards everything by
+design, but the verdicts it recorded were affected too.
+
+### Security — the gate let through actions its policies forbid (D100)
+
+- **After twenty violations it stopped blocking.** It decided on the list of events a report
+  cites, which is capped at 20, so the 21st forbidden call was forwarded.
+- **After one violation it let undecidable calls through**, instead of holding them.
+- **Calls sent at once exceeded `max_count`**: each was judged before the others counted.
+- **`max_count` forgot.** Events that left the proxy's history stopped counting, and a restart
+  began from zero. Limits now outlive both; the log is read back at start-up.
+- **A forbidden call inside a JSON-RPC batch or a compressed body passed** in
+  `observe --mode gate`. What cannot be read as one action is now held, as in `contain`.
+
+### Fixed — policies read the arguments kept with `--keep`
+
+A field kept as `params.arguments.amount` was in the log and out of reach of a policy, which
+was undecidable and held every call. It is read as `args.value.params.arguments.amount`.
+
+### Added — a limit per day, and a way to notice a cut log (D100, D101)
+
+`max_count` takes `"period": "day"` (UTC). `opaas inquest audit` gains `--expect-head
+<seq>:<hash>`, which detects a log cut or rewritten since that head was noted elsewhere, and
+`--fail-on-integrity`, which exits 1 on any integrity problem. The proxy prints its head and
+writes a signed closing seal when it stops. An audit given a key now reports a log without
+seals, and always says what a log cannot show about its own end.
+
+*Upgrading:*
+- **Audit again the logs written in gate mode.** Their `policyDecisions` may hold a false
+  `comply`; `opaas inquest audit` decides from the events, not from that field. Look for
+  forbidden actions whose phase is not `block`. Repeat audits whose policies over kept
+  arguments came out undecidable.
+- **`--mode gate` now holds batches, compressed bodies, forms and files** while any policy is
+  enforced. Send batched calls one by one.
+- **A limit without a period counts the whole log**, earlier runs and refused calls included.
+  One that was spent stays spent after a restart: use `"period": "day"`, `"groupBy"` or a new
+  log file.
+- The policy language goes to version 2, so every `policiesHash` changes; no scenario does.
+- 0.5.0 and earlier report a closing seal as one that does not match the key.
+
 ### Fixed — a command no longer fails because its output cannot show a character
 
 With the output redirected on Windows, usually written in cp1252, a command could do its
