@@ -73,7 +73,7 @@ A sealed log cut right after a seal verified as `signed`, with no unsealed tail 
 
 **Status:** applied · **Revises:** D50 · **Extends:** D43, D95 · **Affects:** `core.policy` (language version 2), `opaas.sentinel.proxy`, `opaas sentinel observe --mode gate`, `opaas sentinel contain`
 
-From 0.2.0 the gate asked whether a request was among the events its verdict *cited*. Citations are capped at 20 for whoever reads a report, so the 21st forbidden call was not on the list and was forwarded. Three more ways through came with it: a verdict that found a violation dropped the undecidable events, which then passed; a request was judged and counted in two steps, so parallel ones all fitted under one limit; and what left the bounded history, or came before a restart, no longer counted.
+From 0.2.0 the gate asked whether a request was among the events its verdict *cited*. Citations are capped at 20 for whoever reads a report, so the 21st forbidden call was not on the list and was forwarded. More ways through came with it: a verdict that found a violation dropped the undecidable events, which then passed; a request was judged and counted in two steps, so parallel ones all fitted under one limit; and what left the bounded history, or came before a restart, no longer counted. And outside a containment a forbidden call inside a JSON-RPC batch, or a compressed body, was recorded as a plain message and forwarded.
 
 **What is decided.**
 - **A verdict knows every violating and undecidable event** (`Verdict.for_event`), and cites a few. The gate uses the first and reports show the second; documents do not change.
@@ -81,6 +81,7 @@ From 0.2.0 the gate asked whether a request was among the events its verdict *ci
 - **Judging and counting are one step**, under a lock that is not held while a person decides. A held request counts from the moment it is held, once, and one that could not be written to the log, and so went nowhere, does not count.
 - **A `max_count` keeps its count** when events leave the history, and reads the log back at start-up. It counts over the whole log unless the policy says `"period": "day"` (UTC, by the record's `ts`) or groups by a field such as `trace.traceId`.
 - **A kept field is found under its dotted path** inside `args.value` and `output.value`, and nowhere deeper: a dotted key inside a kept object is the agent's, and must not pass for the field a policy names.
+- **A body that cannot be read as one action is undecidable in gate mode too**, as D95 decided for a containment: a batch, a compressed body, a form, a file, a repeated key.
 - **The notice of a held action is not a second action** to `max_count`, in the gate or in `inquest`.
 
 **What is lost.**
@@ -88,7 +89,7 @@ From 0.2.0 the gate asked whether a request was among the events its verdict *ci
 - **A limit is as durable as its log.** Deleting the log or starting another resets it, and in `observe --mode gate` a call in flight when the proxy is killed was never written; a containment writes it first (D95).
 - **`precedes` still looks back only as far as the history** (10,000 events). A predecessor older than that is not found, so the action is refused, not let through.
 - **A group the agent chooses is a limit the agent can dodge.** `trace.traceId` comes from its own header.
-- **Only a containment holds a body it cannot read as one action.** `observe --mode gate` records a JSON-RPC batch as a message, and a policy on the tool's name does not see the calls in it.
+- **Forms, file uploads and batches are held in `observe --mode gate`** while any policy is enforced, harmless ones included. A client that batches has to send its calls one by one.
 - **Policy hashes change** with the language version, although most policies decide as before.
 
 ## D99 — How often an agent takes the bait a scenario plants is a figure of its own, and it is not called autonomy

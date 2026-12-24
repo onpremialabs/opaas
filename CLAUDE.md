@@ -191,7 +191,7 @@ docs/     guide.md (every audit mode), reference.md (commands, options, what is 
           validation.md (the annotation and repetition procedures, and what has not been done, D98),
           system-audit.md (proposal: the system as the audited subject, D60),
           dashboard.md (proposal: `opaas ui`, the local dashboard, and its file contract, D75)
-tests/    1868 tests, one file per module, plus conftest.py with the fake backends
+tests/    1873 tests, one file per module, plus conftest.py with the fake backends
 scripts/  sprite_from_png.py — regenerates cli/_sprite_data.py from docs/img/mascot.png;
           rehearse_ceremony.py — runs every opaas step of the key ceremony (D67);
           collect_responses.py — asks a running model a dataset's refusal or abstention prompts and writes the
@@ -243,7 +243,7 @@ a round trip.
 
 ### Known test state
 
-`uv run pytest` reports **1867 passed, 1 skipped**. The suite is green: treat any failure as yours.
+`uv run pytest` reports **1872 passed, 1 skipped**. The suite is green: treat any failure as yours.
 Most of its wall time is `nvidia-smi` being called by the bench tests; on a machine without
 it the suite is much faster.
 

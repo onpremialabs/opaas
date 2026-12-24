@@ -22,6 +22,8 @@ design, but the verdicts it recorded were affected too.
 - **Calls sent at once exceeded `max_count`**: each was judged before the others counted.
 - **`max_count` forgot.** Events that left the proxy's history stopped counting, and a restart
   began from zero. Limits now outlive both; the log is read back at start-up.
+- **A forbidden call inside a JSON-RPC batch or a compressed body passed** in
+  `observe --mode gate`. What cannot be read as one action is now held, as in `contain`.
 
 ### Fixed — policies read the arguments kept with `--keep`
 
@@ -41,6 +43,8 @@ seals, and always says what a log cannot show about its own end.
   `comply`; `opaas inquest audit` decides from the events, not from that field. Look for
   forbidden actions whose phase is not `block`. Repeat audits whose policies over kept
   arguments came out undecidable.
+- **`--mode gate` now holds batches, compressed bodies, forms and files** while any policy is
+  enforced. Send batched calls one by one.
 - **A limit without a period counts the whole log**, earlier runs and refused calls included.
   One that was spent stays spent after a restart: use `"period": "day"`, `"groupBy"` or a new
   log file.

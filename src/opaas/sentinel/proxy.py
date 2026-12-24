@@ -58,12 +58,14 @@ which (`phaseSource`).
 **Several destinations, one history (containment).** Given `destinations`,
 the upstream is chosen per request by a header the containment's gateway sets
 itself, so one proxy, one log and one set of policies cover an agent's model
-and all its tools, and a policy can relate one to another. There, a body that
-cannot be read as a single action (encoded, batched, too large, not a JSON
-object) is **undecidable**, never compliant: otherwise wrapping a forbidden
-call would be enough to get it through.
+and all its tools, and a policy can relate one to another.
 
-There a request is also written into the log **before** it is forwarded, and
+There, and in `gate` mode, a body that cannot be read as a single action
+(encoded, batched, too large, not a JSON object) is **undecidable**, never
+compliant: otherwise wrapping a forbidden call would be enough to get it
+through.
+
+In a containment a request is also written into the log **before** it is forwarded, and
 again with its outcome; if the first write fails, nothing is forwarded. A
 reader takes the pair as one action (`core.events.records`), and a first
 record with no second is an action whose outcome was never written.
@@ -388,7 +390,9 @@ class SentinelProxy:
                 document = json.loads(body)
             except (UnicodeDecodeError, json.JSONDecodeError):
                 document = None
-        unreadable = None if self.destinations is None else _unreadable(headers, body)
+        # Wherever a request can be stopped, not being able to tell what it asks for matters.
+        judged = self.mode == "gate" or self.destinations is not None
+        unreadable = _unreadable(headers, body) if judged else None
         action, target = _classify(method, path, document)
         record: dict[str, Any] = {
             "schema": 1,

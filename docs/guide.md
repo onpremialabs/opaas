@@ -196,8 +196,8 @@ who they act for with `X-OPAAS-Actor-Chain: user:alice>agent:planner`. `--keep-o
 response field in clear; a stream is assembled first, so the whole answer is kept. `--mode gate`
 (opt-in) blocks what policies forbid and holds actions for a named human approver, notified
 with `--notify-webhook` or `--notify-command` by the action's id and digest, never its content.
-It does not see inside a batch of calls or a compressed body; [`contain`](#9--a-live-agent-contained)
-holds those. **Inquest** audits
+While a policy is enforced it also holds any body it cannot read as one action: a JSON-RPC
+batch, a compressed body, a form, a file. **Inquest** audits
 existing records — OPAAS logs, OpenTelemetry GenAI spans, JSONL — integrity first, then every
 structural policy as **comply, violate or undecidable**, each undecidable naming the fields
 that would settle it. **Swarm** compares declared multi-agent flows with observed ones,

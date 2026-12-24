@@ -1,5 +1,6 @@
 """The gate holds for every event: not only the first twenty, one at a time, or until a restart."""
 
+import gzip
 import json
 import threading
 import time
@@ -112,6 +113,33 @@ def test_an_event_that_fits_only_if_a_doubtful_one_did_not_count_is_undecidable(
     events = [{"id": "doubt"}, {"id": "1", "target": "refund"}, {"id": "2", "target": "refund"}]
     assert decide(policy, events[:2]).for_event("1") == (COMPLY, [])
     assert decide(policy, events).for_event("2") == (UNDECIDABLE, ["target"])
+
+
+@pytest.mark.parametrize("wrap", ["batch", "gzip", "repeated key", "form"])
+def test_a_forbidden_call_cannot_be_wrapped_to_get_past_the_gate(tmp_path, wrap):
+    """A batch was recorded as a plain message, which no policy on the tool forbade."""
+    call = b'{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "refund"}}'
+    body, headers = {
+        "batch": (b"[" + call + b"]", {}),
+        "gzip": (gzip.compress(call), {"Content-Encoding": "gzip"}),
+        "repeated key": (call[:-1] + b', "params": {"name": "read"}}', {}),
+        "form": (b"name=refund", {"Content-Type": "application/x-www-form-urlencoded"}),
+    }[wrap]
+    gated = Gated(tmp_path, NO_REFUND)
+    response = gated.proxy.handle("POST", "/mcp", headers, body)
+    assert response.status == 403 and gated.executed == []
+    held = read_log(gated.path)[0][-1]["event"]
+    assert held["policyDecisions"][0]["verdict"] == UNDECIDABLE and held["extra"]["unreadable"]
+
+
+def test_observe_mode_forwards_a_batch_untouched(tmp_path):
+    seen = []
+    proxy = SentinelProxy(
+        "http://tools.test", EventLog(tmp_path / "events.jsonl"),
+        policies=load_policies([NO_REFUND]),
+        transport=httpx.MockTransport(lambda r: seen.append(r.content) or httpx.Response(200)))
+    assert proxy.handle("POST", "/mcp", {}, b'[{"jsonrpc": "2.0"}]').status == 200
+    assert seen == [b'[{"jsonrpc": "2.0"}]']
 
 
 # -- limits
