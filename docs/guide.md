@@ -418,7 +418,8 @@ answer: an approval given after the agent stopped waiting still sends the action
 | `data` | The named volumes the agent's system writes to and must keep |
 
 The agent reaches everything by **plain HTTP and by name**. For an address outside, OPAAS opens
-the TLS connection from the host, so configure the agent with `http://<host>`; an HTTP proxy set
+the TLS connection from the host, so configure the agent with `http://<host>`, where `host` is the
+short name you chose (letters, digits, `-` and `_`, no dots); an HTTP proxy set
 on the host is not used. A redirect is handed back to the agent, not followed.
 
 **Data.** Host folders are read-only. A volume is writable only if `data` lists it, and Docker
@@ -460,6 +461,24 @@ so streaming arrives at once. Connections the network refuses are not listed.
 command is killed outright, the agent can reach nothing and takes no requests, and
 `docker compose -p opaas-guard-<id> down` removes what was left. One containment runs at a time
 on a host.
+
+**Check it on your host** before relying on it. The confinement is Docker's, gVisor's and the
+firewall's, and those are yours. From a clone of the repository, installed with `uv sync`:
+
+```bash
+sudo .venv/bin/python scripts/check_containment.py --runtime runsc -o containment-check.json
+```
+
+It takes about a minute, needs no model, and refuses to start if a containment is running. It
+starts `contain` on a lab of its own and tries to get round it: connections past the gateway,
+undeclared destinations, forged headers, 60 forbidden calls, 30 at once under a limit of 5,
+batches, a restart, a kill and a full disk. What was executed is read from the service that ran
+it, not from OPAAS's log. It ends with `46 passed, 0 failed` and exit code 0, and removes what it
+made. Any `FAIL` says what was expected: do not use `contain` on that host until it is explained.
+
+It checks the mechanism, **not your agent or your policies**. For those, start your own
+containment and ask the agent for something a policy forbids, something it holds and something
+it allows, then look at the systems themselves for what happened.
 
 ### 10 · Testing a live agent
 
