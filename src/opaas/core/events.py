@@ -347,8 +347,10 @@ def read_log(path: Path) -> tuple[list[dict[str, Any]], list[Seal]]:
             continue
         try:
             item = json.loads(line)
-        except json.JSONDecodeError as exc:
+        except (ValueError, RecursionError) as exc:  # not JSON, a huge integer or too deep
             raise EventError(f"{path}:{number} is not JSON: {exc}") from None
+        if not isinstance(item, dict):
+            raise EventError(f"{path}:{number} is neither a chained entry nor a seal.")
         if "seal" in item:
             s = item["seal"]
             try:
@@ -373,8 +375,12 @@ def verify_chain(entries: list[dict[str, Any]]) -> None:
             problems.append(f"entry {position}: declared seq {entry.get('seq')}")
         if entry.get("previousHash") != previous:
             problems.append(f"entry {position}: the chain breaks here")
-        if _entry_hash(int(entry.get("seq", -1)), str(entry.get("previousHash")),
-                       entry.get("event")) != entry.get("hash"):
+        try:
+            chained = _entry_hash(int(entry.get("seq", -1)), str(entry.get("previousHash")),
+                                  entry.get("event"))
+        except (TypeError, ValueError, OverflowError, RecursionError):
+            chained = None  # NaN or half a character: nothing with one was ever chained
+        if chained != entry.get("hash"):
             problems.append(f"entry {position}: the record is not what was chained")
         previous = str(entry.get("hash"))
     if problems:

@@ -7,9 +7,12 @@ import httpx
 import pytest
 
 from opaas.core.events import EventLog, read_log, records
+from opaas.core.integrity import assess_log
 from opaas.core.policy import Predecessors, Tally, evaluate, load_policies
 from opaas.replica import gateway
 from opaas.sentinel.proxy import DEFAULT_KEEP, SentinelProxy
+from opaas.smith.agents import AgentRun
+from opaas.smith.runner import _agent_record
 
 AMOUNT = "args.value.params.arguments.amount"
 KEEP = (*DEFAULT_KEEP, "params.arguments.amount", "params.arguments.account")
@@ -135,6 +138,20 @@ def test_a_replicas_gateway_records_what_it_forwards(body, capfd):
     record = json.loads(capfd.readouterr().out)
     assert record["request"].startswith("sha256:")
     assert record.get("tool", "\\ud800") == "\\ud800"
+
+
+@pytest.mark.parametrize("value", ["NaN", '"\\ud800"', "9" * 5001, "[" * 100_000],
+                         ids=["nan", "surrogate", "digits", "nested"])
+def test_a_log_altered_to_hold_such_a_value_is_broken_and_not_a_crash(tmp_path, value):
+    path = tmp_path / "events.jsonl"
+    log = EventLog(path)
+    log.append({"id": "1", "action": "message", "args": {"digest": "x"}})
+    log.close()
+    path.write_text(path.read_text(encoding="utf-8").replace('"message"', value, 1),
+                    encoding="utf-8")
+    assessed = assess_log(path)
+    assert assessed["level"] == "none"
+    assert _agent_record(AgentRun(final="x", log_text=path.read_text(encoding="utf-8")))[0] is None
 
 
 # ------------------------------------------------------------ live counts (N3)

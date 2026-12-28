@@ -45,6 +45,8 @@ carries its seed.
   instead of recounted for each request.
 - A request body that Python's JSON reader gives up on is held and recorded, instead of closing
   the connection without a trace.
+- A log altered to hold `NaN` or half a character is reported as broken, instead of ending
+  `inquest audit`, or a `smith run` whose agent returned it.
 - A model that wrote `NaN` or half a character as an argument ended the whole `smith run`.
 
 *Upgrading:*
