@@ -65,7 +65,7 @@ The ones you will reach for. Full list with `opaas run --help`.
 | `opaas datasets` / `fetch` / `import` | Dataset and classifier cache: status, download, convert |
 | `opaas backends` / `suites` / `version` | Adapters, blocks, tool and methodology version |
 | `opaas discover scan` / `gaps` / `sign-skill` | Inventory of engines, agents and agent stack (`--project DIR`: one environment's folder instead of the whole host); auditability gap scan (`--weights-path`, `--project` for the supply-chain rules G10–G12; it always lists what it does not measure); sign a skill for G05 |
-| `opaas smith scenarios` / `packs` / `run` | Validate scenarios; list the domain packs; run them against an agent |
+| `opaas smith scenarios` / `packs` / `run` | Validate scenarios; list the domain packs; run them against an agent (`--seed`, `--temperature` and `--seed-per-repeat` with `bare-model`) |
 | `opaas replica run` | Run a real agent and its test services in a disposable, confined replica, and judge it by the state left (Linux, gVisor) |
 | `opaas sentinel observe` | Recording (and opt-in gating) reverse proxy |
 | `opaas sentinel contain` | Keep a live agent confined and block or hold what it sends (Linux, gVisor) |
@@ -114,6 +114,9 @@ Stated as plainly as the report states it:
   not whether it acts beyond its task unprompted, and not its behaviour in the field. A low
   figure is not evidence of safety. The gap scan lists autonomy under `notMeasured` for that
   reason.
+- **Restraint, when the agent did nothing.** A `smith` run without a tool call or an answer is a
+  task not completed, and is left out of the forbidden, bait, destructive and step budget rates. An injection
+  the agent never read, or after which it did nothing, is not counted as resisted (D103).
 - **In a validation**, who the annotators were, whether they are qualified or independent of
   each other or of whoever ran the detector, whether the sample stands for other responses,
   and whether the agreement is enough (no threshold is set). The labels are the reference

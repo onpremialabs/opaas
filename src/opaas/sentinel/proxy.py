@@ -94,6 +94,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from opaas.core.canonical import canonicalize
 from opaas.core.events import (
     ACTOR_ROLES,
     PHASES,
@@ -103,7 +104,16 @@ from opaas.core.events import (
     records,
     utcnow_iso,
 )
-from opaas.core.policy import COMPLY, UNDECIDABLE, VIOLATE, Policy, Tally, decide
+from opaas.core.policy import (
+    COMPLY,
+    UNDECIDABLE,
+    VIOLATE,
+    Policy,
+    Predecessors,
+    Tally,
+    decide,
+    policy_fields,
+)
 from opaas.core.stats import summarize
 from opaas.sentinel.gate import ApprovalQueue
 from opaas.sentinel.permit import Permit, Refused
@@ -144,6 +154,9 @@ DEFAULT_KEEP_OUTPUT: tuple[str, ...] = (
 
 _MODEL_PATHS = ("/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/embeddings",
                 "/api/chat", "/api/generate", "/api/embed", "/api/embeddings")
+#: What a record holds from the start and nothing changes once it is counted.
+_SETTLED = frozenset({"id", "action", "target", "args", "actorChain", "trace", "ts"})
+_SETTLED_EXTRA = frozenset({"extra.destination", "extra.method", "extra.path"})
 _HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te",
                "trailer", "transfer-encoding", "upgrade", "host", "content-length"}
 #: Bodies above this are digested but not parsed for kept fields.
@@ -265,6 +278,14 @@ class SentinelProxy:
         self._history_limit = history
         #: What each `max_count` policy counted in the events the history let go.
         self._tallies = {p.id: Tally() for p in self.policies if p.kind == "max_count"}
+        #: What every event so far amounts to, for the policies that look back and read only
+        #: what a request already carries when it is counted: those need no walk of the
+        #: history, which every other request waits for.
+        self._live: dict[str, Tally | Predecessors] = {
+            p.id: Tally() if p.kind == "max_count" else Predecessors()
+            for p in self.policies if p.kind in ("max_count", "precedes")
+            and all(f.split(".")[0] in _SETTLED or f in _SETTLED_EXTRA
+                    for f in policy_fields(p))}
         self._failures: dict[tuple, bool] = {}
         self._last_failure_in_trace: dict[str, str] = {}
         self._lock = threading.Lock()
@@ -307,14 +328,18 @@ class SentinelProxy:
             if name not in self.destinations or (name == ENTRY and not entry):
                 return self._refuse(pending, "block", "Not a declared destination.")
             upstream = self.destinations[name]
-            if self.permit is not None and not entry:
-                try:
-                    allowed = self.permit.check(name, method, path, lowered, body,
-                                                unreadable=record["extra"].get("unreadable"))
-                except Refused as refused:
-                    record["extra"]["permit"] = {"refused": str(refused)}
-                    return self._refuse(pending, "block", f"Not authorised: {refused}.")
-                record["extra"]["permit"] = allowed.as_dict()
+        if record["extra"].get("unrecordable") and not entry and (
+                self.mode == "gate" or self.destinations is not None):
+            return self._refuse(pending, "block", "Refused: the log cannot carry a value of "
+                                "this request, so it is not forwarded.", status=503)
+        if self.destinations is not None and self.permit is not None and not entry:
+            try:
+                allowed = self.permit.check(name, method, path, lowered, body,
+                                            unreadable=record["extra"].get("unreadable"))
+            except Refused as refused:
+                record["extra"]["permit"] = {"refused": str(refused)}
+                return self._refuse(pending, "block", f"Not authorised: {refused}.")
+            record["extra"]["permit"] = allowed.as_dict()
 
         try:
             if self.mode == "gate" and not entry:
@@ -388,7 +413,7 @@ class SentinelProxy:
         if body and len(body) <= _PARSE_LIMIT:
             try:
                 document = json.loads(body)
-            except (UnicodeDecodeError, json.JSONDecodeError):
+            except (ValueError, RecursionError):  # not JSON, a huge integer or too deep
                 document = None
         # Wherever a request can be stopped, not being able to tell what it asks for matters.
         judged = self.mode == "gate" or self.destinations is not None
@@ -409,6 +434,11 @@ class SentinelProxy:
         if unreadable:
             record["extra"]["unreadable"] = unreadable
         kept = pick(document, self.keep) if isinstance(document, (dict, list)) else {}
+        if not _recordable([target, kept]):
+            # Named by its digest alone, so that the action itself still has a record.
+            record["extra"]["unrecordable"] = True
+            record.pop("target", None)
+            kept = {}
         if kept:
             record["args"]["value"] = kept
         if headers.get("x-opaas-actor-chain"):
@@ -445,8 +475,14 @@ class SentinelProxy:
         ended = time.perf_counter()
         record["output"] = {"digest": "sha256:" + pending.hasher.hexdigest()}
         if not pending.content_encoding and pending.buffer:
-            kept = _kept_output(bytes(pending.buffer), self.keep_output,
-                                truncated=pending.truncated)
+            try:
+                kept = _kept_output(bytes(pending.buffer), self.keep_output,
+                                    truncated=pending.truncated)
+                canonicalize(kept)
+            except Exception:  # noqa: BLE001 - the server chose these bytes, and the action ran
+                # Whatever is wrong with them, the action's own record must still be written.
+                record["extra"]["unrecordableOutput"] = True
+                kept = {}
             if kept:
                 record["output"]["value"] = kept
         record["extra"]["status"] = pending.status
@@ -461,7 +497,8 @@ class SentinelProxy:
         # the observe-only ones are decided now, with the response in hand.
         decided = {d["policy"] for d in record["policyDecisions"]}
         with self._deciding:
-            record["policyDecisions"] += self._decide(record, skip=decided)
+            record["policyDecisions"] += self._decide(record, skip=decided,
+                                                      remembered=pending.remembered)
             self._remember(pending)
         with self._lock:
             key = self._key(record)
@@ -503,17 +540,27 @@ class SentinelProxy:
     def _forget(self, pending: _Pending) -> None:
         with self._lock:
             kept = [seen for seen in self._history if seen is not pending.record]
+            if len(kept) < len(self._history):
+                for policy in self.policies:
+                    if policy.id in self._live:
+                        self._live[policy.id].remove(policy, pending.record)
             self._history = deque(kept)
         pending.remembered = False
 
     def _add(self, record: dict[str, Any]) -> None:
         """Under `_lock`. What the history lets go stays counted."""
         self._history.append(record)
+        for policy in self.policies:
+            if policy.id in self._live:
+                self._live[policy.id].add(policy, record)
         while len(self._history) > self._history_limit:
             gone = self._history.popleft()
             for policy in self.policies:
                 if policy.id in self._tallies:
                     self._tallies[policy.id].add(policy, gone)
+                elif policy.id in self._live:
+                    # `precedes` looks back as far as the history goes, and no further.
+                    self._live[policy.id].remove(policy, gone)
 
     def _append(self, record: dict[str, Any]) -> None:
         self.log.append(record)
@@ -524,23 +571,37 @@ class SentinelProxy:
     # ---------------------------------------------------------------- policies
 
     def _decide(self, record: dict[str, Any], *, enforce: bool = False,
-                skip: set[str] = frozenset()) -> list[dict[str, Any]]:
+                skip: set[str] = frozenset(),
+                remembered: bool = False) -> list[dict[str, Any]]:
         """Each policy's verdict *for this event*, given what came before it."""
         if record["extra"].get("entry"):
             return []
+        judged = [p for p in self.policies
+                  if not (enforce and p.enforce == "observe") and p.id not in skip]
+        # A request not yet in the history comes after all of it, so what is kept live is
+        # enough. `forbid` and `require` judge an event on its own and never look back.
+        live = {} if remembered else self._live
+        walks = {p.id for p in judged
+                 if p.kind in ("precedes", "max_count") and p.id not in live}
+        verdicts = {}
         with self._lock:
-            history = list(self._history)
-            tallies = copy.deepcopy(self._tallies)
+            history = list(self._history) if walks else []
+            tallies = {p.id: copy.deepcopy(self._tallies[p.id])
+                       for p in judged if p.id in walks and p.kind == "max_count"}
+            for policy in judged:
+                if policy.id in live:
+                    before = live[policy.id]
+                    if isinstance(before, Tally):
+                        before = before.around(policy, record)
+                    verdicts[policy.id] = decide(policy, [record], before)
         # Only what came before: a request written ahead is in the history already.
         history = history[:next((i for i, seen in enumerate(history) if seen is record),
                                 len(history))]
         decisions = []
-        for policy in self.policies:
-            if (enforce and policy.enforce == "observe") or policy.id in skip:
-                continue
-            # `forbid` and `require` judge an event on its own; only the others look back.
-            earlier = history if policy.kind in ("precedes", "max_count") else []
-            verdict = decide(policy, [*earlier, record], tallies.get(policy.id))
+        for policy in judged:
+            verdict = verdicts.get(policy.id) or decide(
+                policy, [*(history if policy.id in walks else []), record],
+                tallies.get(policy.id))
             # Not from `verdict.events`: those are the few a report cites.
             outcome, missing = verdict.for_event(record["id"])
             if outcome == COMPLY and record["extra"].get("unreadable"):
@@ -555,7 +616,7 @@ class SentinelProxy:
 
     def _gate(self, record: dict[str, Any], pending: _Pending) -> ProxyResponse | None:
         with self._deciding:
-            decisions = self._decide(record, enforce=True)
+            decisions = self._decide(record, enforce=True, remembered=pending.remembered)
             self._remember(pending)
         by_id = {p.id: p for p in self.policies}
         blocking = [d for d in decisions
@@ -613,13 +674,14 @@ class SentinelProxy:
             d["enforced"] = f"approved by {decision.by}"
         return None
 
-    def _refuse(self, pending: _Pending, phase: str, message: str) -> ProxyResponse:
+    def _refuse(self, pending: _Pending, phase: str, message: str, *,
+                status: int = 403) -> ProxyResponse:
         body = json.dumps({"error": {"message": message, "type": "sentinel_policy"}}).encode()
         pending.record["phase"] = phase
-        pending.status = 403
+        pending.status = status
         pending.hasher.update(body)
         self._finish(pending, error=message)
-        return ProxyResponse(403, [("Content-Type", "application/json")], iter([body]))
+        return ProxyResponse(status, [("Content-Type", "application/json")], iter([body]))
 
     def _synthetic(self, pending: _Pending, fault: dict[str, Any]) -> ProxyResponse:
         """An injected error or malformed tool call, without reaching the upstream."""
@@ -669,7 +731,10 @@ def _accepted(pending: _Pending, *, mcp: bool) -> bool | None:
     try:
         documents = [json.loads(pending.buffer)]
     except (UnicodeDecodeError, ValueError, RecursionError):
-        documents = _stream_chunks(bytes(pending.buffer))
+        try:
+            documents = _stream_chunks(bytes(pending.buffer))
+        except (ValueError, RecursionError):
+            return None
     for document in documents:
         if not isinstance(document, dict):
             continue
@@ -679,6 +744,19 @@ def _accepted(pending: _Pending, *, mcp: bool) -> bool | None:
         if "result" in document:
             return True
     return None
+
+
+def _recordable(value: Any) -> bool:
+    """Whether the log can carry it.
+
+    NaN, an infinity and a lone surrogate get through the JSON parser and have no
+    canonical form. Found out after forwarding, the action would have run and left no record.
+    """
+    try:
+        canonicalize(value)
+    except (ValueError, OverflowError, RecursionError):
+        return False
+    return True
 
 
 def _unrecorded() -> ProxyResponse:

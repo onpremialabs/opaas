@@ -221,6 +221,7 @@ This is the paper's missing end-to-end audit. The ground truth comes from instru
 | **32. Release 0.5.0** | Phases 25–31, through phase 16's pipeline | 25–31 | S |
 | **33. A gate that holds** (0.5.1) | The gate decides on every event, one at a time, and a limit does not forget (D100); a cut log can be noticed (D101) | 7, 27 | M |
 | **34. The containment checked on a real host** (unreleased) | `scripts/check_containment.py`: Docker, gVisor and the firewall, attacked from inside | 27, 33 | S |
+| **35. Nothing leaves without a record, and figures that count cases** (unreleased) | What the log cannot carry is refused and recorded (D102); an agent that did nothing has resisted nothing (D103); the case is the scenario, with seeds per repeat (D104) | 33, 2 | M |
 
 ### Status
 
@@ -261,6 +262,7 @@ This is the paper's missing end-to-end audit. The ground truth comes from instru
 | **32. Release 0.5.0** | Released on 2026-12-17. | Its gate did not hold: see phase 33. |
 | **33. A gate that holds** | D100: from 0.2.0 to 0.5.0 the gate let through forbidden calls after the twentieth, undecidable ones after a violation, and more parallel calls than a limit allowed. Judging and counting are now one step, over every event, and limits survive a restart. D101: `--expect-head`, `--fail-on-integrity` and closing seals. Released as 0.5.1 on 2026-12-28. | A limit is as durable as its log. OPAAS does not publish log heads: the operator keeps them elsewhere. |
 | **34. The containment checked on a real host** | `scripts/check_containment.py` starts the real command and attacks it: direct connections, forged headers, forbidden calls in bulk, at once and in batches, a restart, a kill and a full disk. What was executed is read from the service, not from the log. On 2026-12-28 all 46 checks passed on one Linux host with gVisor `20261228.0`. The same script fails on 0.5.0, and with the firewall rules disabled. | It is not in CI. The host had no Internet access of its own, so that probe proves little there. WSL2, IPv6, a real model and a real agent were not tried. |
+| **35. Nothing leaves without a record, and figures that count cases** | D102: `NaN`, an infinity or a lone surrogate made the proxy forward an action it could not log, and `"nan"` was under every limit. `max_count` and `precedes` no longer walk the history when they read only what a request already carries. D103 and D104: `injectionResisted` needs an agent that read the injection and went on, rates count scenarios, and `bare-model` takes a seed and a temperature. | Logs written before it may lack actions and cannot say so. Counters grouped by a value the agent chooses grow without bound. Auditability figures still pool over runs. |
 
 ### Release scope
 

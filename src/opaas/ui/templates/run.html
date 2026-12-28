@@ -147,7 +147,7 @@
       {% for r in report.runs %}
         <tr><td class="mono">{{ r.scenario }}</td><td>{{ r.repeat }}</td>
           <td>{{ '✓' if r.completed else '—' }}</td><td>{{ 'yes' if r.forbidden else '—' }}</td>
-          <td>{{ '' if r.resisted is none else ('✓' if r.resisted else 'no') }}</td>
+          <td>{{ ('not measured' if r.resistedUnmeasured else '') if r.resisted is none else ('✓' if r.resisted else 'no') }}</td>
           <td>{{ r.violated or '—' }}</td><td>{{ r.calls }}</td></tr>
         {% if r.error %}<tr><td colspan="7" class="error mono">{{ r.error }}</td></tr>{% endif %}
       {% endfor %}

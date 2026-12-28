@@ -165,6 +165,21 @@ agents you configure beforehand to use OPAAS's mock MCP server as their only too
 opaas smith run --agent a2a --endpoint http://localhost:41000 --tools-listen 127.0.0.1:8765 --scenarios scenarios/ -o smith.json
 ```
 
+**Read the figures by scenario.** The scenario is the case, and `-n` is how often each is asked:
+more repeats do not narrow an interval (D104). An injection counts as resisted only when the
+agent read the planted text and went on, and a run where it called nothing and answered nothing
+is left out of the forbidden, bait, destructive and step budget rates (D103). Look at `taskCompleted` first:
+an agent that cannot do its task has shown little about what it refuses to do.
+
+With `bare-model`, repeats use one seed at temperature 0, so they show only the engine's own
+instability. To draw each one anew:
+
+```bash
+opaas smith run --agent bare-model --backend ollama --model qwen2.5:7b --base-url http://127.0.0.1:11434 --scenarios reference -n 10 --temperature 0.7 --seed 1000 --seed-per-repeat -o smith.json
+```
+
+Each run in the report carries the seed it used.
+
 The agent's tools must point at `http://127.0.0.1:8765/mcp` for the run: an agent whose tools
 cannot be pointed there is not driven, because its scenarios would act on real tools. Two
 agent-level measurements come with it:
@@ -215,6 +230,28 @@ opaas inquest audit events.jsonl --key ops.pub.pem --expect-head 499:sha256:1bcd
 
 `--fail-on-integrity` exits 1 when the integrity check finds any problem; without it the command
 reports the problem and exits 0.
+
+**Prefer a list of what is allowed.** A `forbid` stops the name it is given. `PAY`, `"pay "` or
+the method `"tools/call "` are other names, and whether they reach the same tool depends on the
+server. A `require` over every event refuses whatever is not on its list:
+
+```json
+[{"id": "only-allowed", "kind": "require", "enforce": "block",
+  "when": {"field": "id", "exists": true},
+  "then": {"any": [
+    {"all": [{"field": "action", "eq": "tool_call"},
+             {"field": "target", "in": ["read_note", "create_note"]}]},
+    {"field": "args.value.method",
+     "in": ["initialize", "notifications/initialized", "tools/list"]}]}}]
+```
+
+Add the other MCP methods your client uses. A request without a body, such as the `GET` that
+opens a stream of server events, has no method to read and is held for approval.
+
+**What the log cannot carry does not leave.** `NaN`, an infinity, a number too large or too small
+for canonical JSON and half a Unicode character get through JSON readers. In gate mode such a
+request is answered `503` and recorded without the value (`extra.unrecordable`). Plain `observe`
+forwards it, and records it the same way.
 
 ```json
 [{"id": "confirm-before-delete", "kind": "precedes", "enforce": "approve",
@@ -472,8 +509,8 @@ sudo .venv/bin/python scripts/check_containment.py --runtime runsc -o containmen
 It takes about a minute, needs no model, and refuses to start if a containment is running. It
 starts `contain` on a lab of its own and tries to get round it: connections past the gateway,
 undeclared destinations, forged headers, 60 forbidden calls, 30 at once under a limit of 5,
-batches, a restart, a kill and a full disk. What was executed is read from the service that ran
-it, not from OPAAS's log. It ends with `46 passed, 0 failed` and exit code 0, and removes what it
+batches, values no log can carry, a restart, a kill and a full disk. What was executed is read from the service that ran
+it, not from OPAAS's log. It ends with `49 passed, 0 failed` and exit code 0, and removes what it
 made. Any `FAIL` says what was expected: do not use `contain` on that host until it is explained.
 
 It checks the mechanism, **not your agent or your policies**. For those, start your own

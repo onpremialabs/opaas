@@ -28,7 +28,7 @@
     {% endif %}
     <rect class="ipoint" x="{{ [row.point * 100 - 0.6, 0] | max }}" y="0" width="1.2" height="10"/>
   </svg>
-  <span class="ivalue mono">{{ (row.point * 100) | round(1) }}%{% if row.n %} <small>n {{ row.n }}</small>{% endif %}</span>
+  <span class="ivalue mono">{{ (row.point * 100) | round(1) }}%{% if row.n %} <small>n {{ row.n }}{% if row.runs %} · {{ row.runs }} runs{% endif %}</small>{% endif %}</span>
 </div>
 {%- endmacro %}
 
