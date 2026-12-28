@@ -10,6 +10,18 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+### Added — a check of the containment on a real host
+
+`scripts/check_containment.py` starts `opaas sentinel contain` with Docker and gVisor and tries
+to get round it, then reads what was executed from the service that ran it. Until now the tests
+covered it with an injected runtime only. The [guide](docs/guide.md) says how to run it. The
+package itself does not change.
+
+### Documentation
+
+- `docs/workplan.md` covers 0.5.0 and 0.5.1, and says that the external validation is still owed.
+- The guide says that an outside destination's `host` is a short name, without dots.
+
 ## [0.5.1] — 2026-12-28
 
 **Do not use `opaas sentinel observe --mode gate` (0.2.0 to 0.5.0) or `opaas sentinel contain`
