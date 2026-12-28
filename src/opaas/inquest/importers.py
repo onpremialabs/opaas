@@ -60,13 +60,15 @@ class Imported:
 
 def import_records(path: Path, fmt: str, *,
                    public_key: Ed25519PublicKey | None = None,
-                   declared_append_only: bool = False) -> Imported:
+                   declared_append_only: bool = False,
+                   expected_head: tuple[int, str] | None = None) -> Imported:
     if fmt not in FORMATS:
         raise ImportError_(f"Unknown format '{fmt}'. Known: {', '.join(FORMATS)}.")
     if not path.exists():
         raise ImportError_(f"{path} does not exist.")
     integrity = assess_log(path, public_key=public_key,
-                           declared_append_only=declared_append_only)
+                           declared_append_only=declared_append_only,
+                           expected_head=expected_head)
     if fmt == "sentinel":
         try:
             entries, _ = read_log(path)

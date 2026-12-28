@@ -24,7 +24,8 @@ The language, in JSON::
 Kinds: `forbid` (no event in scope matches), `require` (every event in scope
 that matches `when` satisfies `then`), `precedes` (every event matching
 `match` has an earlier event matching `before`, optionally sharing the value
-of `sameField`), `max_count` (at most `max` events match).
+of `sameField`), `max_count` (at most `max` events match, over the whole log,
+per value of `groupBy`, or per UTC day with `"period": "day"`).
 
 Predicates: `{"field", <op>: operand}` with ops `eq`, `ne`, `in`, `regex`,
 `exists`, `gte`, `lte`, `contains`; and `all`, `any`, `not` to combine them.
@@ -37,16 +38,22 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import timezone
 from typing import Any
 
+from opaas.core.events import parse_ts
 from opaas.core.hashing import sha256_json
 
-POLICY_LANGUAGE_VERSION = 1
+#: 2: kept fields are found under their dotted path, a doubtful event is no
+#: longer dropped when another one violates, and `max_count` takes a `period`.
+POLICY_LANGUAGE_VERSION = 2
 
 COMPLY, VIOLATE, UNDECIDABLE = "comply", "violate", "undecidable"
 VERDICTS = (COMPLY, VIOLATE, UNDECIDABLE)
 
 KINDS = ("forbid", "require", "precedes", "max_count")
+#: What `max_count` counts over. "day" is the UTC day of the record's `ts`.
+PERIODS = ("total", "day")
 _FIELD_OPS = ("eq", "ne", "in", "regex", "exists", "gte", "lte", "contains")
 _COMBINATORS = ("all", "any", "not")
 _MISSING = object()
@@ -81,6 +88,19 @@ class Verdict:
     #: Fields whose absence made the verdict undecidable (Proposition 1).
     missing: list[str] = field(default_factory=list)
     detail: str = ""
+    #: Every violating event and every undecidable one, uncapped, the latter
+    #: with the fields it lacks. The citations above are for a reader: a gate
+    #: that decided on them let the 21st violation through (D100).
+    violating: frozenset[str] = frozenset()
+    undecided: dict[str, frozenset[str]] = field(default_factory=dict)
+
+    def for_event(self, event_id: str) -> tuple[str, list[str]]:
+        """This one event's verdict, and the fields whose absence left it open."""
+        if event_id in self.violating:
+            return VIOLATE, []
+        if event_id in self.undecided:
+            return UNDECIDABLE, sorted(self.undecided[event_id])
+        return COMPLY, []
 
     def as_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"policy": self.policy, "verdict": self.verdict,
@@ -90,6 +110,33 @@ class Verdict:
         if self.missing:
             out["missing"] = self.missing
         return out
+
+
+@dataclass(slots=True)
+class Tally:
+    """What a `max_count` policy already counted in events no longer at hand.
+
+    A limit has to outlive the window of events its caller keeps, or enough
+    harmless calls push the counted ones out and the limit starts over.
+    """
+
+    certain: dict[Any, int] = field(default_factory=dict)
+    possible: dict[Any, int] = field(default_factory=dict)
+    #: Events that may match and whose group is unknown: they count against every group.
+    ungrouped: int = 0
+    #: Fields whose absence left the possible and ungrouped ones open.
+    missing: set[str] = field(default_factory=set)
+
+    def add(self, policy: Policy, record: dict[str, Any]) -> None:
+        value, group, absent = _counted(policy, record)
+        if value is False:
+            return
+        self.missing |= absent
+        if group is _MISSING:
+            self.ungrouped += 1
+        else:
+            bucket = self.certain if value is True else self.possible
+            bucket[group] = bucket.get(group, 0) + 1
 
 
 # --------------------------------------------------------------------- loading
@@ -120,7 +167,7 @@ def load_policies(raw: Any) -> list[Policy]:
             "forbid": {"match"},
             "require": {"when", "then"},
             "precedes": {"match", "before", "sameField"},
-            "max_count": {"match", "max", "groupBy"},
+            "max_count": {"match", "max", "groupBy", "period"},
         }[kind]
         if unknown := set(item) - allowed:
             raise PolicyError(f"Policy '{policy_id}': unknown keys {sorted(unknown)}.")
@@ -132,6 +179,11 @@ def load_policies(raw: Any) -> list[Policy]:
         for key in required:
             if key not in item:
                 raise PolicyError(f"Policy '{policy_id}' ({kind}) needs '{key}'.")
+        if item.get("period", "total") not in PERIODS:
+            raise PolicyError(
+                f"Policy '{policy_id}': period is one of {', '.join(PERIODS)}. For a limit "
+                "per trace, use \"groupBy\": \"trace.traceId\"."
+            )
         enforce = item.get("enforce", "observe")
         if enforce not in ("observe", "block", "approve"):
             raise PolicyError(f"Policy '{policy_id}': enforce must be observe, block or approve.")
@@ -188,9 +240,30 @@ def _validate(predicate: Any, where: str) -> None:
 
 
 def resolve(record: dict[str, Any], path: str) -> Any:
-    """A dotted path into a record; list indices are numbers. `_MISSING` when absent."""
-    current: Any = record
-    for part in path.split("."):
+    """A dotted path into a record; list indices are numbers. `_MISSING` when absent.
+
+    The sentinel keeps a field under its whole path as one key
+    (`{"params.arguments.amount": 20}`), so inside `args.value` and
+    `output.value` a path that is not there nested is looked for that way too.
+    Only there: those keys are the operator's, while a dotted key deeper in is
+    the caller's and must not pass for a field the policy names.
+    """
+    parts = path.split(".")
+    found = _follow(record, parts)
+    if found is _MISSING and len(parts) > 3 and parts[0] in ("args", "output") \
+            and parts[1] == "value":
+        kept = _follow(record, parts[:2])
+        if isinstance(kept, dict):
+            for end in range(len(parts), 3, -1):
+                key = ".".join(parts[2:end])
+                if key in kept:
+                    return _follow(kept[key], parts[end:])
+    return found
+
+
+def _follow(value: Any, parts: Sequence[str]) -> Any:
+    current = value
+    for part in parts:
         if isinstance(current, dict):
             if part not in current:
                 return _MISSING
@@ -264,11 +337,16 @@ def _and(a: tuple[bool | None, set[str]], b: tuple[bool | None, set[str]]):
     return True, set()
 
 
-def decide(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
-    """The verdict of one policy over an ordered sequence of records."""
-    return {
-        "forbid": _forbid, "require": _require, "precedes": _precedes, "max_count": _max_count,
-    }[policy.kind](policy, events)
+def decide(policy: Policy, events: Sequence[dict[str, Any]],
+           before: Tally | None = None) -> Verdict:
+    """The verdict of one policy over an ordered sequence of records.
+
+    `before` is what a `max_count` policy counted in events that came before these.
+    """
+    if policy.kind == "max_count":
+        return _max_count(policy, events, before or Tally())
+    return {"forbid": _forbid, "require": _require, "precedes": _precedes}[policy.kind](
+        policy, events)
 
 
 def decide_all(policies: Iterable[Policy], events: Sequence[dict[str, Any]]) -> list[Verdict]:
@@ -280,20 +358,19 @@ def _ident(record: dict[str, Any], position: int) -> str:
 
 
 def _forbid(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
-    violating, unknown, missing = [], [], set()
+    violating, unknown = [], {}
     for position, record in enumerate(events):
         value, absent = _and(_in_scope(policy, record), evaluate(policy.spec["match"], record))
         if value is True:
             violating.append(_ident(record, position))
         elif value is None:
-            unknown.append(_ident(record, position))
-            missing |= absent
-    return _settle(policy, violating, unknown, missing,
+            unknown[_ident(record, position)] = absent
+    return _settle(policy, violating, unknown,
                    f"{len(violating)} forbidden event(s)")
 
 
 def _require(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
-    violating, unknown, missing = [], [], set()
+    violating, unknown = [], {}
     for position, record in enumerate(events):
         when, when_missing = _and(_in_scope(policy, record),
                                   evaluate(policy.spec["when"], record))
@@ -305,15 +382,14 @@ def _require(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
         if when is True and then is False:
             violating.append(_ident(record, position))
         else:
-            unknown.append(_ident(record, position))
-            missing |= when_missing | then_missing
-    return _settle(policy, violating, unknown, missing,
+            unknown[_ident(record, position)] = when_missing | then_missing
+    return _settle(policy, violating, unknown,
                    f"{len(violating)} event(s) failing the requirement")
 
 
 def _precedes(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
     same = policy.spec.get("sameField")
-    violating, unknown, missing = [], [], set()
+    violating, unknown = [], {}
     for position, record in enumerate(events):
         hit, hit_missing = _and(_in_scope(policy, record),
                                 evaluate(policy.spec["match"], record))
@@ -321,8 +397,7 @@ def _precedes(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
             continue
         key = resolve(record, same) if same else None
         if same and key is _MISSING:
-            unknown.append(_ident(record, position))
-            missing |= hit_missing | {same}
+            unknown[_ident(record, position)] = hit_missing | {same}
             continue
         found, maybe, maybe_missing = False, False, set()
         for earlier in events[:position]:
@@ -345,60 +420,88 @@ def _precedes(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
         if hit is True and not maybe:
             violating.append(_ident(record, position))
         else:
-            unknown.append(_ident(record, position))
-            missing |= hit_missing | maybe_missing
-    return _settle(policy, violating, unknown, missing,
+            unknown[_ident(record, position)] = hit_missing | maybe_missing
+    return _settle(policy, violating, unknown,
                    f"{len(violating)} event(s) without the required predecessor")
 
 
-def _max_count(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
+def _counted(policy: Policy, record: dict[str, Any]) -> tuple[bool | None, Any, set[str]]:
+    """Whether a record counts, the group it counts in (`_MISSING` if unknown), what it lacks."""
+    if record.get("phase") == "pending" and (record.get("extra") or {}).get("for"):
+        # The notice that an action is held. The action has its own record once decided.
+        return False, None, set()
+    value, absent = _and(_in_scope(policy, record), evaluate(policy.spec["match"], record))
+    if value is False:
+        return False, None, set()
+    keys, unknown = [], set()
+    if group_by := policy.spec.get("groupBy"):
+        group = resolve(record, group_by)
+        if group is _MISSING:
+            unknown.add(group_by)
+        keys.append(str(group))
+    if policy.spec.get("period") == "day":
+        moment = parse_ts(record.get("ts"))
+        if moment is None:
+            unknown.add("ts")
+        else:
+            keys.append(moment.astimezone(timezone.utc).date().isoformat())
+    return value, _MISSING if unknown else tuple(keys), absent | unknown
+
+
+def _max_count(policy: Policy, events: Sequence[dict[str, Any]], before: Tally) -> Verdict:
     limit = int(policy.spec["max"])
-    group_by = policy.spec.get("groupBy")
     certain: dict[Any, list[str]] = {}
-    possible: dict[Any, list[str]] = {}
-    missing: set[str] = set()
-    ungrouped: list[str] = []
+    possible: dict[Any, dict[str, set[str]]] = {}
+    ungrouped: dict[str, set[str]] = {}
     for position, record in enumerate(events):
-        value, absent = _and(_in_scope(policy, record), evaluate(policy.spec["match"], record))
+        value, group, absent = _counted(policy, record)
         if value is False:
             continue
-        group: Any = None
-        if group_by:
-            group = resolve(record, group_by)
-            if group is _MISSING:
-                ungrouped.append(_ident(record, position))
-                missing |= absent | {group_by}
-                continue
-            group = str(group)
-        bucket = certain if value is True else possible
-        bucket.setdefault(group, []).append(_ident(record, position))
-        missing |= absent
-    violating = [i for ids in certain.values() if len(ids) > limit for i in ids]
-    unknown: list[str] = []
+        ident = _ident(record, position)
+        if group is _MISSING:
+            ungrouped[ident] = absent
+        elif value is True:
+            certain.setdefault(group, []).append(ident)
+        else:
+            possible.setdefault(group, {})[ident] = absent
+    violating: list[str] = []
+    cited: dict[str, set[str]] = {}
+    in_doubt: dict[str, set[str]] = {}
     # An event whose group is unknown could belong to any group, so it counts
     # against each of them.
-    groups = (set(certain) | set(possible)) or ({None} if ungrouped else set())
-    for group in groups:
-        sure, maybe = certain.get(group, []), possible.get(group, [])
-        if len(sure) <= limit < len(sure) + len(maybe) + len(ungrouped):
-            unknown += [i for i in maybe + ungrouped if i not in unknown]
-    if violating:
-        return _settle(policy, violating, [], set(), f"more than {limit} matching event(s)")
-    if unknown:
-        return _settle(policy, [], unknown, missing, "")
-    return _settle(policy, [], [], set(), "")
+    groups = {*certain, *possible, *before.certain, *before.possible}
+    for group in groups or ({()} if ungrouped else set()):
+        sure, maybe = certain.get(group, []), possible.get(group, {})
+        surely = len(sure) + before.certain.get(group, 0)
+        at_most = (surely + len(maybe) + before.possible.get(group, 0)
+                   + len(ungrouped) + before.ungrouped)
+        if surely > limit:
+            violating += sure
+        if at_most <= limit:
+            continue
+        cited |= maybe | ungrouped
+        if surely <= limit:
+            # Whether these fit depends on the doubtful ones: nobody can tell yet.
+            why = set().union(before.missing, *maybe.values(), *ungrouped.values())
+            in_doubt |= {ident: why for ident in sure}
+    return _settle(policy, violating, cited, f"more than {limit} matching event(s)", in_doubt)
 
 
-def _settle(policy: Policy, violating: list[str], unknown: list[str], missing: set[str],
-            what: str) -> Verdict:
+def _settle(policy: Policy, violating: list[str], unknown: dict[str, set[str]], what: str,
+            in_doubt: dict[str, set[str]] | None = None) -> Verdict:
+    """`in_doubt`: undecided only because of the unknown ones, so not cited as lacking a field."""
+    undecided = {ident: frozenset(absent)
+                 for ident, absent in {**(in_doubt or {}), **unknown}.items()}
     if violating:
-        return Verdict(policy.id, VIOLATE, violating[:MAX_CITED], [], what + ".")
-    if unknown:
-        names = sorted(missing)
+        return Verdict(policy.id, VIOLATE, violating[:MAX_CITED], [], what + ".",
+                       frozenset(violating), undecided)
+    if undecided:
+        names = sorted(set().union(*undecided.values()))
+        cited = list(unknown or undecided)
         return Verdict(
-            policy.id, UNDECIDABLE, unknown[:MAX_CITED], names,
-            f"{len(unknown)} event(s) cannot be decided: the record does not carry "
-            f"{', '.join(names) or 'the fields the policy reads'}.",
+            policy.id, UNDECIDABLE, cited[:MAX_CITED], names,
+            f"{len(cited)} event(s) cannot be decided: the record does not carry "
+            f"{', '.join(names) or 'the fields the policy reads'}.", undecided=undecided,
         )
     return Verdict(policy.id, COMPLY, [], [], "No event contradicts the policy.")
 
@@ -423,6 +526,8 @@ def policy_fields(policy: Policy) -> set[str]:
     for key in ("sameField", "groupBy"):
         if policy.spec.get(key):
             fields.add(str(policy.spec[key]))
+    if policy.spec.get("period") == "day":
+        fields.add("ts")
     return fields
 
 
@@ -430,12 +535,14 @@ __all__ = [
     "COMPLY",
     "KINDS",
     "MAX_CITED",
+    "PERIODS",
     "POLICY_LANGUAGE_VERSION",
     "UNDECIDABLE",
     "VERDICTS",
     "VIOLATE",
     "Policy",
     "PolicyError",
+    "Tally",
     "Verdict",
     "decide",
     "decide_all",

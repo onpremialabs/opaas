@@ -73,7 +73,7 @@ The ones you will reach for. Full list with `opaas run --help`.
 | `opaas sentinel test` | Test a contained agent under that authorisation; nothing else leaves (Linux, gVisor) |
 | `opaas sentinel approvals` / `approve` / `deny` | The gate's approval queue |
 | `opaas sentinel inventory` / `overhead` | Environment watch; proxy overhead benchmark |
-| `opaas inquest audit` | Post-hoc audit with three-valued verdicts |
+| `opaas inquest audit` | Post-hoc audit with three-valued verdicts (`--expect-head SEQ:HASH` detects a cut log; `--fail-on-integrity` exits 1 on any integrity problem) |
 | `opaas swarm analyze` / `attribute` | Flow topology, per-edge figures, faults; attribution subgraph |
 | `opaas card build` / `manifest` | Auditability Card; deployment manifest |
 | `opaas evidence sign` / `verify` | Sign and verify any evidence document |
@@ -126,6 +126,8 @@ Stated as plainly as the report states it:
   The agent is searched for identical copies of its test and for its canaries, not for altered,
   compressed or re-encoded ones; the images of the test services, which it cannot read, are not
   searched.
+- **In an event log**, whether its end is still there, unless you give the head noted elsewhere
+  (`--expect-head`), and then nothing after that head.
 - **In a containment**, calls made inside one container, what processes and files do inside the
   sandbox, what a destination does with a request, and the connections the network refuses.
   The actor chain is the agent's own word.

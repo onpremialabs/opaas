@@ -72,6 +72,7 @@ def degrade(records: Sequence[dict[str, Any]],
         elif step["kind"] == "drop-field":
             for record in out:
                 _drop(record, step["field"].split("."))
+                _drop_kept(record, step["field"].split("."))
         else:
             for record in out:
                 for name in ("args", "output"):
@@ -88,6 +89,14 @@ def _drop(record: dict[str, Any], parts: list[str]) -> None:
         current = current[part]
     if isinstance(current, dict):
         current.pop(parts[-1], None)
+
+
+def _drop_kept(record: dict[str, Any], parts: list[str]) -> None:
+    """The same field where the sentinel keeps it: under its whole path, as one key."""
+    if len(parts) > 2 and parts[0] in ("args", "output") and parts[1] == "value":
+        kept = (record.get(parts[0]) or {}).get("value")
+        if isinstance(kept, dict):
+            kept.pop(".".join(parts[2:]), None)
 
 
 def audit(
@@ -148,6 +157,8 @@ def audit(
         limitations.insert(0, "The evidence demonstrates no chain: any record in it could "
                            "have been altered or removed, and every verdict below inherits "
                            "that.")
+    if integrity.get("format") == "opaas-event-log":
+        limitations.append(_completeness(integrity))
     return {
         "source": {"format": imported.format, "file": integrity.get("path"),
                    "records": len(records), "importedRecords": len(imported.records),
@@ -161,6 +172,19 @@ def audit(
         "thresholds": compare_thresholds(flat, thresholds or {}),
         "limitations": limitations,
     }
+
+
+def _completeness(integrity: dict[str, Any]) -> str:
+    """What the log cannot show about its own end."""
+    if head := integrity.get("expectedHead"):
+        return (f"Only the log up to entry {head.partition(':')[0]} is compared with the "
+                "expected head: entries cut after it would not show.")
+    text = ("Nothing here shows the log is whole: one cut right after a seal looks complete. "
+            "Give the head noted elsewhere with --expect-head to rule it out.")
+    if integrity.get("closed") is False:
+        text += (" It does not end in a valid closing seal: the producer was still running, was "
+                 "killed or predates closing seals, or the end is missing.")
+    return text
 
 
 def compare_degraded(base: dict[str, Any], degraded: dict[str, Any]) -> dict[str, Any]:

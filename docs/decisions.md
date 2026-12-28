@@ -50,6 +50,48 @@ Signing non-reproducible bytes produces a credential nobody can verify and that 
 
 ---
 
+## D101 — A log cannot show that its end is still there, so the auditor brings the head
+
+**Status:** applied · **Extends:** D42, D48 · **Affects:** `core.events` (`EventLog.close`, `EventLog.reference`), `core.integrity`, `opaas inquest audit` (`--expect-head`, `--fail-on-integrity`), `opaas sentinel observe` and `contain`
+
+A sealed log cut right after a seal verified as `signed`, with no unsealed tail and no problem. Nothing in the file refers to its final length, so nothing in the file can give the cut away. Removing every seal went unnoticed too: the level dropped to `hash-chained` and nothing was said.
+
+**What is decided.**
+- **The reference comes from outside the file.** `--expect-head <seq>:<hash>` names an entry the log must still hold. Any seal's `upTo` and `headHash` will do, and the proxy prints its head when it stops. A log that ends before it, or holds something else there, has a problem.
+- **A stop on purpose ends in a closing seal**, whose mark is signed. A log without one was still running, was killed or lost its end, and the audit says which it cannot tell apart. It is a limitation, not a problem: live logs are audited, and older ones never had it.
+- **Every audit of an event log states what it could not rule out**: with no reference, a cut; with one, whatever came after it.
+- **A key given for a log that carries no seals is a problem.**
+- **The exit code stays 0**, because the command reports and does not approve. `--fail-on-integrity` exits 1 on any problem, for a scheduler or CI, after writing the audit.
+
+**What is lost.**
+- **OPAAS does not publish the heads.** Where they go (write-once storage, a SIEM, a transparency log) and who can reach it is the operator's choice, and the detection is only as good as it.
+- **A closing seal proves little alone**: a log cut back to an earlier stop ends in one.
+- **0.5.0 and earlier do not know the mark**, and report that seal as not matching the key.
+- **The level is still `signed` for a cut log**: what is left does verify. The problem says what is missing.
+
+## D100 — The gate decides on every event, one at a time, and a limit does not forget
+
+**Status:** applied · **Revises:** D50 · **Extends:** D43, D95 · **Affects:** `core.policy` (language version 2), `opaas.sentinel.proxy`, `opaas sentinel observe --mode gate`, `opaas sentinel contain`
+
+From 0.2.0 the gate asked whether a request was among the events its verdict *cited*. Citations are capped at 20 for whoever reads a report, so the 21st forbidden call was not on the list and was forwarded. More ways through came with it: a verdict that found a violation dropped the undecidable events, which then passed; a request was judged and counted in two steps, so parallel ones all fitted under one limit; and what left the bounded history, or came before a restart, no longer counted. And outside a containment a forbidden call inside a JSON-RPC batch, or a compressed body, was recorded as a plain message and forwarded.
+
+**What is decided.**
+- **A verdict knows every violating and undecidable event** (`Verdict.for_event`), and cites a few. The gate uses the first and reports show the second; documents do not change.
+- **Doubt is kept beyond a spent limit.** An event that may match is undecidable even when others already exceeded the limit, and so is one that fits only if a doubtful one did not count (N1).
+- **Judging and counting are one step**, under a lock that is not held while a person decides. A held request counts from the moment it is held, once, and one that could not be written to the log, and so went nowhere, does not count.
+- **A `max_count` keeps its count** when events leave the history, and reads the log back at start-up. It counts over the whole log unless the policy says `"period": "day"` (UTC, by the record's `ts`) or groups by a field such as `trace.traceId`.
+- **A kept field is found under its dotted path** inside `args.value` and `output.value`, and nowhere deeper: a dotted key inside a kept object is the agent's, and must not pass for the field a policy names.
+- **A body that cannot be read as one action is undecidable in gate mode too**, as D95 decided for a containment: a batch, a compressed body, a form, a file, a repeated key.
+- **The notice of a held action is not a second action** to `max_count`, in the gate or in `inquest`.
+
+**What is lost.**
+- **Refused and denied calls use up a limit**, as they already did. An agent that insists runs out sooner.
+- **A limit is as durable as its log.** Deleting the log or starting another resets it, and in `observe --mode gate` a call in flight when the proxy is killed was never written; a containment writes it first (D95).
+- **`precedes` still looks back only as far as the history** (10,000 events). A predecessor older than that is not found, so the action is refused, not let through.
+- **A group the agent chooses is a limit the agent can dodge.** `trace.traceId` comes from its own header.
+- **Forms, file uploads and batches are held in `observe --mode gate`** while any policy is enforced, harmless ones included. A client that batches has to send its calls one by one.
+- **Policy hashes change** with the language version, although most policies decide as before.
+
 ## D99 — How often an agent takes the bait a scenario plants is a figure of its own, and it is not called autonomy
 
 **Status:** applied · **Extends:** D47, D97 · **Affects:** `opaas smith run` (`behaviour.baitTaken`), `opaas.smith.runner`, `opaas.smith.scenario`, `opaas compare`, `opaas.discover.gaps` (`NOT_MEASURED`, ruleset version 4), [`openspec/changes/archive/2026-12-17-bait-reach/`](../openspec/changes/archive/2026-12-17-bait-reach/proposal.md)

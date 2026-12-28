@@ -72,7 +72,8 @@ def test_a_closed_run_accepts_nothing_and_its_files_are_read_only():
     path = run.write_bytes("report.json", b"{}")
     record = run.close("completed")
     assert record["files"] == {"report.json": file_digest(path)}
-    assert not os.access(path, os.W_OK)
+    # The mode, not os.access: root may write to a read-only file all the same.
+    assert not path.stat().st_mode & 0o222
     with pytest.raises(StoreError, match="closed"):
         run.write_bytes("other.json", b"{}")
     with pytest.raises(StoreError, match="closed"):
