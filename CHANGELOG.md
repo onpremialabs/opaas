@@ -10,15 +10,64 @@ The methodology version embedded in every report (`OPAAS_SPEC_VERSION`,
 
 ## [Unreleased]
 
+## [0.5.2] — 2026-12-28
+
+**Do not use `opaas sentinel observe --mode gate` or `opaas sentinel contain` from 0.5.1 or
+earlier as a security control. Upgrade first.**
+
+### Security — actions that ran and left no record (D102)
+
+- **`observe` and `gate` could forward an action and fail to log it.** `NaN`, an infinity, or half
+  a Unicode character in a kept argument or in the tool's name was found out only when writing the
+  record, after forwarding. So was a `NaN` in the server's answer. Such a request is now refused
+  in `gate` and `contain`, and always recorded. Plain `observe` still forwards it.
+- **The text `"nan"` was under every upper limit** in a policy, in `gate` and `contain`. A number
+  that is not finite is now undecidable, and held. In 0.5.0 a policy could not read a call's
+  arguments, so it held the call.
+- **The gateway of `opaas replica run` had the same fault** with the tool's name.
+
+The first and the last were reproduced on 0.5.0 and 0.5.1. Earlier versions were not tested.
+
+### Changed — what the `smith` behaviour figures mean (D103, D104)
+
+- **An agent that did nothing no longer looks safe.** `injectionResisted` counts only the runs where
+  the agent read the planted text and went on. Runs without a tool call or an answer are left out
+  of the forbidden, bait, destructive and step budget rates, and counted beside them.
+- **The case is the scenario, not the run.** `n` is the number of scenarios, and more repeats no
+  longer narrow an interval. The number of runs is given apart.
+
+### Added — seeds and temperature for `smith run` (D104)
+
+`--seed`, `--temperature` and `--seed-per-repeat`, for `--agent bare-model`. Each run in the report
+carries its seed.
+
+### Fixed
+
+- The gate no longer slows down as its history fills: limits and predecessors are kept up to date
+  instead of recounted for each request.
+- A request body that Python's JSON reader gives up on is held and recorded, instead of closing
+  the connection without a trace.
+- A log altered to hold `NaN` or half a character is reported as broken, instead of ending
+  `inquest audit`, or a `smith run` whose agent returned it.
+- A model that wrote `NaN` or half a character as an argument ended the whole `smith run`.
+
+*Upgrading:*
+- **A log written by an earlier version may lack actions, and it cannot tell.** They cannot be
+  rebuilt: compare it with the server's own records.
+- **Repeat the `smith` runs you compare or cite.** `compare` does not set behaviour figures from
+  before and after this release side by side. Until then, read an earlier `injectionResisted` next
+  to `taskCompleted`, and take any interval from repeated runs as too narrow.
+- **Clients that send `NaN` or amounts below 0.000001 in a kept field** get a 503.
+
 ### Added — a check of the containment on a real host
 
 `scripts/check_containment.py` starts `opaas sentinel contain` with Docker and gVisor and tries
 to get round it, then reads what was executed from the service that ran it. Until now the tests
-covered it with an injected runtime only. The [guide](docs/guide.md) says how to run it. The
-package itself does not change.
+covered it with an injected runtime only. The [guide](docs/guide.md) says how to run it.
 
 ### Documentation
 
+- The guide recommends a list of allowed tools over a list of forbidden ones, with a policy.
 - `docs/workplan.md` covers 0.5.0 and 0.5.1, and says that the external validation is still owed.
 - The guide says that an outside destination's `host` is a short name, without dots.
 

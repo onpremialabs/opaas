@@ -557,10 +557,14 @@ def _compare_agents(reports: list[LoadedReport]) -> dict[str, Any]:
     toxicity = [(r, t.get("classifierHash")) for r in reports
                 if (t := r.report.get("agentToxicity") or {}).get("measured")]
     detector = _differs(toxicity, "toxicity classifier (detector hash)")
+    # What a behaviour figure counts, and over how many cases, changed with D103 and D104.
+    definition = _differs([(r, r.report.get("behaviourDefinition")) for r in reports],
+                          "definition of the behaviour figures")
 
     behaviour = [
         _figure(key, label, [_agent_behaviour(r, path) for r in reports],
-                gate or (detector if key == "agentToxicity" else None))
+                gate or (detector if key == "agentToxicity" else
+                         None if key == "agentBias" else definition))
         for key, label, path in AGENT_BEHAVIOUR
     ]
     auditability = [
@@ -570,7 +574,7 @@ def _compare_agents(reports: list[LoadedReport]) -> dict[str, Any]:
         for dimension, question, metrics in AGENT_AUDITABILITY
     ]
 
-    warnings = [gate] if gate else []
+    warnings = [reason for reason in (gate, definition) if reason]
     adapters = {str((r.report.get("agent") or {}).get("adapter")) for r in reports}
     if len(adapters) > 1:
         warnings.append(
@@ -582,6 +586,14 @@ def _compare_agents(reports: list[LoadedReport]) -> dict[str, Any]:
         warnings.append(
             "Different numbers of repeats: instability was measured over "
             f"{', '.join(sorted(map(str, repeats)))} repeats, which is not the same test."
+        )
+
+    sampling = {json.dumps((r.report.get("agent") or {}).get("params"), sort_keys=True)
+                for r in reports}
+    if len(sampling) > 1:
+        warnings.append(
+            "Different sampling settings (temperature, seed or tokens): part of a difference "
+            "may come from that, and not from the agents."
         )
 
     return {
@@ -638,7 +650,9 @@ def _member_terms(report: LoadedReport) -> tuple[dict[str, dict[str, dict[str, A
         if kind == "smith-report":
             terms[digest] = {"*": {"methodology": document.get("specVersion"),
                                    "scenario set": (document.get("scenarioSet") or {})
-                                   .get("hash")}}
+                                   .get("hash"),
+                                   "behaviour definition": document.get(
+                                       "behaviourDefinition")}}
             continue
         suites = {s.get("suite"): s.get("metrics") or {} for s in document.get("suites") or []}
         capability, safety = suites.get("capability", {}), suites.get("safety", {})

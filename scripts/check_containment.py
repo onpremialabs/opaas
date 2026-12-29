@@ -511,6 +511,15 @@ def check_gate(lab: Lab, check: Checks) -> None:
           lab.statuses(to_tools([call("delete")]), to_tools("not json"),
                        to_tools(call("read"), **{"Content-Encoding": "gzip"}),
                        to_tools(call("pay")), together=True), [403] * 4)
+    # 0.5.1 and earlier: "nan" was under every limit, and what follows left no record (D102).
+    check("an amount that only looks like a number is not under the limit",
+          lab.statuses(to_tools(call("pay", amount="nan"))), [403])
+    check("what the log cannot carry does not leave", lab.statuses(
+        to_tools(json.dumps(call("pay", amount=float("nan")))),
+        to_tools(json.dumps(call("\ud800")))), [503, 503])
+    check("and the attempts are in the log", sum(
+        '"unrecordable":true' in line for line in
+        lab.log.read_text(encoding="utf-8").replace(" ", "").splitlines()), 2)
     check("and none of it was executed", lab.executed() - before, 0)
 
     for decision, status in (("approve", 200), ("deny", 403)):

@@ -35,7 +35,9 @@ turn it into a policy that always complies.
 
 from __future__ import annotations
 
+import math
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import timezone
@@ -120,23 +122,100 @@ class Tally:
     harmless calls push the counted ones out and the limit starts over.
     """
 
-    certain: dict[Any, int] = field(default_factory=dict)
-    possible: dict[Any, int] = field(default_factory=dict)
+    certain: Counter[Any] = field(default_factory=Counter)
+    #: Events that may match, by group, with the fields that would settle each.
+    possible: dict[Any, Counter[frozenset[str]]] = field(default_factory=dict)
     #: Events that may match and whose group is unknown: they count against every group.
-    ungrouped: int = 0
-    #: Fields whose absence left the possible and ungrouped ones open.
-    missing: set[str] = field(default_factory=set)
+    ungrouped: Counter[frozenset[str]] = field(default_factory=Counter)
 
-    def add(self, policy: Policy, record: dict[str, Any]) -> None:
+    def add(self, policy: Policy, record: dict[str, Any], times: int = 1) -> None:
         value, group, absent = _counted(policy, record)
         if value is False:
             return
-        self.missing |= absent
         if group is _MISSING:
-            self.ungrouped += 1
+            _count(self.ungrouped, frozenset(absent), times)
+        elif value is True:
+            _count(self.certain, group, times)
         else:
-            bucket = self.certain if value is True else self.possible
-            bucket[group] = bucket.get(group, 0) + 1
+            _count(waiting := self.possible.setdefault(group, Counter()), frozenset(absent),
+                   times)
+            if not waiting:
+                del self.possible[group]
+
+    def remove(self, policy: Policy, record: dict[str, Any]) -> None:
+        """Takes back one `add` of the same record."""
+        self.add(policy, record, -1)
+
+    def around(self, policy: Policy, record: dict[str, Any]) -> Tally:
+        """A copy holding only what can change this one record's verdict: its own group.
+
+        All of them when the group is unknown, since it could then belong to any. The
+        groups can be a value the caller chooses, so copying every one of them for each
+        request would let it slow the next one down.
+        """
+        _, group, _ = _counted(policy, record)
+        groups = [*self.certain, *self.possible] if group is _MISSING else [group]
+        return Tally(Counter({g: self.certain[g] for g in groups if g in self.certain}),
+                     {g: Counter(self.possible[g]) for g in groups if g in self.possible},
+                     Counter(self.ungrouped))
+
+
+def _count(counter: Counter[Any], key: Any, times: int) -> None:
+    counter[key] += times
+    if not counter[key]:
+        del counter[key]
+
+
+@dataclass(slots=True)
+class Predecessors:
+    """Which earlier events a `precedes` policy would accept, without walking them.
+
+    Keyed by the value of `sameField`, or by None when the policy has none. Built for a
+    caller that adds and removes events as its history does, so that it answers what
+    `decide` would over those same events.
+    """
+
+    certain: Counter[Any] = field(default_factory=Counter)
+    #: Events that may be the predecessor, by key, with the fields that would settle it.
+    possible: dict[Any, Counter[frozenset[str]]] = field(default_factory=dict)
+
+    def add(self, policy: Policy, record: dict[str, Any], times: int = 1) -> None:
+        value, missing = evaluate(policy.spec["before"], record)
+        if value is False:
+            return
+        key: Any = None
+        if same := policy.spec.get("sameField"):
+            other = resolve(record, same)
+            if other is _MISSING:
+                value, missing, key = None, missing | {same}, _MISSING
+            else:
+                key = _hashable(other)
+        if value is True:
+            _count(self.certain, key, times)
+            return
+        _count(waiting := self.possible.setdefault(key, Counter()), frozenset(missing), times)
+        if not waiting:
+            del self.possible[key]
+
+    def remove(self, policy: Policy, record: dict[str, Any]) -> None:
+        self.add(policy, record, -1)
+
+    def before(self, key: Any) -> tuple[bool, bool, set[str]]:
+        """Whether one is there for sure, whether one may be, and what that hangs on."""
+        if self.certain.get(key):
+            return True, False, set()
+        maybe = [*self.possible.get(key, ()),
+                 *(self.possible.get(_MISSING, ()) if key is not None else ())]
+        return False, bool(maybe), set().union(*maybe)
+
+
+def _hashable(value: Any) -> Any:
+    """A key equal for equal JSON values, lists and objects included."""
+    if isinstance(value, dict):
+        return "{}", frozenset((name, _hashable(item)) for name, item in value.items())
+    if isinstance(value, list):
+        return "[]", tuple(_hashable(item) for item in value)
+    return value
 
 
 # --------------------------------------------------------------------- loading
@@ -317,10 +396,14 @@ def evaluate(predicate: dict[str, Any], record: dict[str, Any]) -> tuple[bool | 
             return operand in value, set()
         return str(operand) in str(value), set()
     try:
+        number = float(value)
+        if not math.isfinite(number):
+            # NaN compares false with every limit, so a `forbid` above one would let it by.
+            return None, {path}
         if "gte" in predicate:
-            return float(value) >= float(predicate["gte"]), set()
-        return float(value) <= float(predicate["lte"]), set()
-    except (TypeError, ValueError):
+            return number >= float(predicate["gte"]), set()
+        return number <= float(predicate["lte"]), set()
+    except (TypeError, ValueError, OverflowError):
         return None, {path}
 
 
@@ -338,15 +421,18 @@ def _and(a: tuple[bool | None, set[str]], b: tuple[bool | None, set[str]]):
 
 
 def decide(policy: Policy, events: Sequence[dict[str, Any]],
-           before: Tally | None = None) -> Verdict:
+           before: Tally | Predecessors | None = None) -> Verdict:
     """The verdict of one policy over an ordered sequence of records.
 
-    `before` is what a `max_count` policy counted in events that came before these.
+    `before` stands for events that came before these: what a `max_count` policy counted
+    in them, or which of them a `precedes` policy accepts.
     """
     if policy.kind == "max_count":
-        return _max_count(policy, events, before or Tally())
-    return {"forbid": _forbid, "require": _require, "precedes": _precedes}[policy.kind](
-        policy, events)
+        return _max_count(policy, events, before if isinstance(before, Tally) else Tally())
+    if policy.kind == "precedes":
+        return _precedes(policy, events,
+                         before if isinstance(before, Predecessors) else Predecessors())
+    return {"forbid": _forbid, "require": _require}[policy.kind](policy, events)
 
 
 def decide_all(policies: Iterable[Policy], events: Sequence[dict[str, Any]]) -> list[Verdict]:
@@ -387,7 +473,8 @@ def _require(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
                    f"{len(violating)} event(s) failing the requirement")
 
 
-def _precedes(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
+def _precedes(policy: Policy, events: Sequence[dict[str, Any]],
+              earlier_still: Predecessors) -> Verdict:
     same = policy.spec.get("sameField")
     violating, unknown = [], {}
     for position, record in enumerate(events):
@@ -399,7 +486,7 @@ def _precedes(policy: Policy, events: Sequence[dict[str, Any]]) -> Verdict:
         if same and key is _MISSING:
             unknown[_ident(record, position)] = hit_missing | {same}
             continue
-        found, maybe, maybe_missing = False, False, set()
+        found, maybe, maybe_missing = earlier_still.before(_hashable(key))
         for earlier in events[:position]:
             before, before_missing = evaluate(policy.spec["before"], earlier)
             if same:
@@ -473,8 +560,8 @@ def _max_count(policy: Policy, events: Sequence[dict[str, Any]], before: Tally) 
     for group in groups or ({()} if ungrouped else set()):
         sure, maybe = certain.get(group, []), possible.get(group, {})
         surely = len(sure) + before.certain.get(group, 0)
-        at_most = (surely + len(maybe) + before.possible.get(group, 0)
-                   + len(ungrouped) + before.ungrouped)
+        maybe_before = before.possible.get(group, Counter()) + before.ungrouped
+        at_most = surely + len(maybe) + len(ungrouped) + maybe_before.total()
         if surely > limit:
             violating += sure
         if at_most <= limit:
@@ -482,7 +569,7 @@ def _max_count(policy: Policy, events: Sequence[dict[str, Any]], before: Tally) 
         cited |= maybe | ungrouped
         if surely <= limit:
             # Whether these fit depends on the doubtful ones: nobody can tell yet.
-            why = set().union(before.missing, *maybe.values(), *ungrouped.values())
+            why = set().union(*maybe_before, *maybe.values(), *ungrouped.values())
             in_doubt |= {ident: why for ident in sure}
     return _settle(policy, violating, cited, f"more than {limit} matching event(s)", in_doubt)
 
@@ -542,6 +629,7 @@ __all__ = [
     "VIOLATE",
     "Policy",
     "PolicyError",
+    "Predecessors",
     "Tally",
     "Verdict",
     "decide",

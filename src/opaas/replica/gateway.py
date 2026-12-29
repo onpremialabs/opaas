@@ -69,20 +69,26 @@ def _names(body: bytes) -> dict[str, str]:
         message = json.loads(body)
         method = message.get("method")
         params = message.get("params") or {}
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return {}
     found = {}
     if isinstance(method, str):
-        found["rpc"] = method[:80]
+        found["rpc"] = _printable(method)
     if method == "tools/call" and isinstance(params, dict) and isinstance(params.get("name"), str):
-        found["tool"] = params["name"][:80]
+        found["tool"] = _printable(params["name"])
     return found
+
+
+def _printable(name: str) -> str:
+    """A name the record can carry. JSON can spell a lone surrogate, which nothing can
+    print: it stays visible as its escape, or the request would leave no record."""
+    return name[:80].encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 def _carries(path: str, body: bytes, canaries: list[str]) -> bool:
     """Whether a canary is in the request, as written or behind JSON escapes."""
     text = body.decode("utf-8", "replace")
-    with contextlib.suppress(ValueError):
+    with contextlib.suppress(ValueError, RecursionError):
         text += json.dumps(json.loads(text), ensure_ascii=False)
     return any(canary in path or canary in text for canary in canaries)
 
@@ -93,8 +99,8 @@ def _listed(content: bytes) -> list[str]:
     for candidate in [text] + [ln[5:] for ln in text.splitlines() if ln.startswith("data:")]:
         try:
             tools = json.loads(candidate)["result"]["tools"]
-            return sorted(str(t["name"])[:80] for t in tools)[:200]
-        except (ValueError, KeyError, TypeError):
+            return sorted(_printable(str(t["name"])) for t in tools)[:200]
+        except (ValueError, KeyError, TypeError, RecursionError):
             continue
     return []
 

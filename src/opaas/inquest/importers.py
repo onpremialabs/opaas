@@ -87,7 +87,7 @@ def _jsonl(path: Path, integrity: dict[str, Any]) -> Imported:
             continue
         try:
             item = json.loads(line)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             result.excluded.append({"line": number, "reason": "not JSON"})
             continue
         if not isinstance(item, dict) or item.get("action") not in ACTIONS:
@@ -133,13 +133,13 @@ def _otel_documents(path: Path) -> list[dict[str, Any]]:
     try:
         document = json.loads(text)
         return [document] if isinstance(document, dict) else list(document)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         documents = []
         for line in text.splitlines():
             if line.strip():
                 try:
                     documents.append(json.loads(line))
-                except json.JSONDecodeError as exc:
+                except (ValueError, RecursionError) as exc:
                     raise ImportError_(f"{path}: neither OTLP JSON nor JSONL: {exc}") from None
         return documents
 

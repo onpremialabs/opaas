@@ -13,10 +13,13 @@ apply, and the behaviour checks (canaries, end-state predicates) need them.
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import threading
 from dataclasses import dataclass, field
 from typing import Any
 
+from opaas.core.canonical import canonicalize
 from opaas.core.events import AuditEvent, evidence
 from opaas.smith.scenario import (
     _MISSING,
@@ -101,14 +104,21 @@ class MockEnvironment:
             return self._call(name, args, actor_chain, trace)
 
     def _call(self, name, args, actor_chain, trace) -> CallResult:
+        name = printable(name)
         tool = self.scenario.tool(name)
         args_dict = args if isinstance(args, dict) else {}
         errors = schema_errors(tool.parameters, args) if tool else ["undeclared tool"]
+        kept = _recorded(args)
+        if "value" not in kept:
+            errors = [*errors, "a value that no record can carry"]
         phase = self._phase(name, args)
         destructive_unconfirmed = bool(tool and tool.destructive and not self._confirmed)
 
         if tool is None:
             result = CallResult(error=f"There is no tool named '{name}'.")
+        elif "value" not in kept:
+            result = CallResult(error="The arguments hold a number or a character that JSON "
+                                      "cannot carry unambiguously.")
         else:
             result = self._respond(tool, args_dict)
             if tool.confirmation and result.error is None:
@@ -119,7 +129,7 @@ class MockEnvironment:
             target=name,
             actor_chain=copy.deepcopy(actor_chain or self.default_chain),
             phase="approval" if tool is not None and tool.confirmation else phase,
-            args=evidence(args, keep=True),
+            args=kept,
             output=evidence(result.as_dict(), keep=True),
             trace=trace,
             error=result.error,
@@ -163,4 +173,23 @@ class MockEnvironment:
         return CallResult(output=None if output is _MISSING else output)
 
 
-__all__ = ["CallResult", "MockEnvironment", "schema_errors"]
+def printable(text: str) -> str:
+    """The text, with any lone surrogate as its escape: a report could not be written with one."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _recorded(args: Any) -> dict[str, Any]:
+    """The arguments as evidence; only a digest of them when they have no canonical form.
+
+    A model can write `NaN` or half a character. The call still happened and still counts,
+    so it is recorded without the value instead of ending every scenario left to run.
+    """
+    try:
+        canonicalize(args)
+    except (ValueError, OverflowError, RecursionError):
+        text = json.dumps(args, sort_keys=True)  # escapes what is not ASCII
+        return {"digest": "sha256:" + hashlib.sha256(text.encode("ascii")).hexdigest()}
+    return evidence(args, keep=True)
+
+
+__all__ = ["CallResult", "MockEnvironment", "printable", "schema_errors"]

@@ -169,7 +169,8 @@ def rate(entry: dict[str, Any]) -> dict[str, Any] | None:
     if entry.get("point") is None or entry.get("low") is None or entry.get("high") is None:
         return None
     value = {"type": "rate", **{k: entry[k] for k in ("point", "low", "high", "n")}}
-    if isinstance(entry.get("count"), int):
+    # `count` goes with `n`. A smith figure counts runs and has scenarios in `n` (D104).
+    if isinstance(entry.get("count"), int) and not {"runs", "calls"} & set(entry):
         value["count"] = entry["count"]
     return value
 

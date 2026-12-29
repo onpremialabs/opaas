@@ -134,14 +134,14 @@ def _plain_format(path: Path) -> str:
     try:
         json.loads(text)
         return "json"
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         pass
     lines = [line for line in text.splitlines() if line.strip()]
     try:
         for line in lines[:50]:
             json.loads(line)
         return "jsonl"
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         return "text"
 
 

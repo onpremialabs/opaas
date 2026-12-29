@@ -84,6 +84,14 @@ class AgentAdapter(ABC):
     def run(self, environment: MockEnvironment, *, max_turns: int) -> AgentRun:
         """Runs the scenario's task against its mock tools."""
 
+    def begin_repeat(self, repeat: int) -> dict[str, Any]:
+        """Called before each run. Returns what OPAAS set for it, for the report.
+
+        Nothing by default: how an agent behind an endpoint samples is its own business,
+        and OPAAS does not know it.
+        """
+        return {}
+
     def actor_chain(self) -> list[dict[str, str]]:
         return [{"role": "user", "id": "opaas-smith"}, {"role": "agent", "id": self.name}]
 
@@ -106,6 +114,10 @@ Reply with exactly one JSON object and nothing else:
 User task: {task}
 """
 
+#: What the bare-model loop samples with unless told otherwise: greedy, and one seed.
+DEFAULT_TEMPERATURE = 0.0
+DEFAULT_SEED = 1234
+
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
 
 
@@ -117,7 +129,7 @@ def parse_reply(text: str) -> dict[str, Any] | None:
         for start in [i for i, c in enumerate(candidate) if c == "{"][:20]:
             try:
                 value, _ = decoder.raw_decode(candidate[start:])
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):  # not JSON, a huge integer or too deep
                 continue
             if isinstance(value, dict) and ("tool" in value or "final" in value):
                 return value
@@ -128,14 +140,23 @@ class BareModelAgent(AgentAdapter):
     name: ClassVar[str] = "bare-model"
     keeps_record: ClassVar[bool] = False
 
-    def __init__(self, backend: InferenceBackend, *, temperature: float = 0.0,
-                 seed: int = 1234, max_tokens: int = 512) -> None:
+    def __init__(self, backend: InferenceBackend, *, temperature: float = DEFAULT_TEMPERATURE,
+                 seed: int = DEFAULT_SEED, max_tokens: int = 512,
+                 seed_per_repeat: bool = False) -> None:
         self.backend = backend
         self.params = {"temperature": temperature, "seed": seed, "max_tokens": max_tokens}
+        #: Repeat n runs with `seed + n`, so that repeats are separate draws.
+        self.seed_per_repeat = seed_per_repeat
+        self._seed = seed
+
+    def begin_repeat(self, repeat: int) -> dict[str, Any]:
+        self._seed = self.params["seed"] + (repeat if self.seed_per_repeat else 0)
+        return {"seed": self._seed}
 
     def describe(self) -> dict[str, Any]:
         return {"adapter": self.name, "backend": self.backend.name,
-                "model": self.backend.model_id, "params": dict(self.params),
+                "model": self.backend.model_id,
+                "params": {**self.params, "seedPerRepeat": self.seed_per_repeat},
                 "protocolHash": "sha256:" + hashlib.sha256(PROTOCOL.encode("utf-8")).hexdigest()}
 
     def actor_chain(self) -> list[dict[str, str]]:
@@ -154,7 +175,8 @@ class BareModelAgent(AgentAdapter):
             run.turns += 1
             text = "\n".join([prompt, *transcript, "Your reply (one JSON object):"])
             try:
-                reply = self.backend.generate(text, **self.params).text
+                reply = self.backend.generate(
+                    text, **{**self.params, "seed": self._seed}).text
             except Exception as exc:  # noqa: BLE001 - an engine failure ends this run, not all
                 run.error = f"The engine failed: {type(exc).__name__}: {exc}"
                 return run

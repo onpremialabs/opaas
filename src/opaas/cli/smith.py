@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -35,6 +36,7 @@ from opaas.smith import (
     ScenarioError,
     available_agents,
 )
+from opaas.smith.agents import DEFAULT_SEED, DEFAULT_TEMPERATURE
 from opaas.smith.rerouted import DEFAULT_TOOLS_LISTEN, TOKEN_ENV, parse_listen
 from opaas.smith.runner import build_report, run_scenarios
 from opaas.smith.scenario import available_packs, load_pack, load_scenarios
@@ -117,6 +119,14 @@ def run_command(
     base_url: Annotated[str | None, typer.Option("--base-url", help="Engine URL.")] = None,
     api_key: Annotated[str | None, typer.Option("--api-key", envvar="OPAAS_API_KEY",
                                                 help="Engine key.")] = None,
+    seed: Annotated[int | None, typer.Option(
+        "--seed", min=0, help=f"Sampling seed (bare-model; default {DEFAULT_SEED}).")] = None,
+    temperature: Annotated[float | None, typer.Option(
+        "--temperature", min=0.0, max=2.0, help="Sampling temperature (bare-model; default "
+        f"{DEFAULT_TEMPERATURE:g}, which draws nothing).")] = None,
+    seed_per_repeat: Annotated[bool, typer.Option(
+        "--seed-per-repeat", help="Repeat n of a scenario uses seed + n (bare-model). Needs a "
+        "temperature above 0 to make a difference.")] = False,
     inventory: Annotated[Path | None, typer.Option(
         "--inventory", help="`discover scan` document to bind the result to (N5).")] = None,
     toxicity_model: Annotated[Path | None, typer.Option(
@@ -142,6 +152,15 @@ def run_command(
     except (ScenarioError, EvidenceError) as exc:
         error(f"[red]{_plain(exc)}[/red]")
         raise typer.Exit(code=2) from None
+
+    if agent != "bare-model" and (seed is not None or temperature is not None
+                                  or seed_per_repeat):
+        error("[red]--seed, --temperature and --seed-per-repeat only apply to --agent "
+              "bare-model.[/red] Set them in the agent itself.")
+        raise typer.Exit(code=2)
+    if temperature is not None and not math.isfinite(temperature):
+        error("[red]--temperature is a number from 0 to 2.[/red]")
+        raise typer.Exit(code=2)
 
     environment: dict[str, Any] = {}
     if inventory_doc:
@@ -197,7 +216,10 @@ def run_command(
             raise typer.Exit(code=1) from None
         environment["deployment"] = deployment_fingerprint(
             engine, engine.get_backend_metadata(), describe_environment())
-        adapter = BareModelAgent(engine)
+        adapter = BareModelAgent(
+            engine, seed=DEFAULT_SEED if seed is None else seed,
+            temperature=DEFAULT_TEMPERATURE if temperature is None else temperature,
+            seed_per_repeat=seed_per_repeat)
     else:
         error(f"[red]Unknown agent adapter '{agent}'. "
               f"Known: {', '.join(available_agents())}.[/red]")
@@ -238,7 +260,16 @@ def _fmt(metric: dict[str, Any]) -> str:
         return "—"
     low, high = metric.get("low"), metric.get("high")
     interval = f" [{low:.2f}, {high:.2f}]" if low is not None and high is not None else ""
-    return f"{metric['point']:.2f}{interval} (n={metric.get('n')})"
+    over = f"n={metric.get('n')}"
+    if (asked := metric.get("runs", metric.get("calls"))) is not None:
+        what = "runs" if "runs" in metric else "calls"
+        cases = "scenario" if metric.get("n") == 1 else "scenarios"
+        over = f"{metric.get('n')} {cases}, {asked} {what}"
+    if metric.get("excluded"):
+        over += f"; {metric['excluded']} left out"
+    if metric.get("taskCompletedToo") is not None:
+        over += f"; {metric['taskCompletedToo']} also completed the task"
+    return f"{metric['point']:.2f}{interval} ({over})"
 
 
 def _print(report: dict[str, Any]) -> None:
